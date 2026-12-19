@@ -3,7 +3,7 @@ import json
 import pytest
 
 from conftest import make_coco_dataset
-from studio.data.coco import DataError, build_label_map, find_split, load_split, summarize
+from studio.data.coco import DataError, build_label_map, find_split, load_split, summarize, take_subset
 
 
 def test_summary_of_a_roboflow_style_export(coco_dataset):
@@ -65,3 +65,16 @@ def test_imbalance_warning(coco_dataset):
     data["annotations"] = [a for a in data["annotations"] if a["category_id"] == 2][:1] + extra
     f.write_text(json.dumps(data), encoding="utf-8")
     assert any("imbalanced" in w for w in summarize(coco_dataset).warnings)
+
+
+def test_subset_count_fraction_and_seed(tmp_path):
+    root = make_coco_dataset(tmp_path, counts={"train": 20, "valid": 2})
+    train = load_split(root, "train")
+    a = take_subset(train, 5, seed=1)
+    assert len(a.images) == 5
+    assert set(a.annotations) <= {img["id"] for img in a.images}   # boxes follow their images
+    assert [i["id"] for i in take_subset(train, 5, seed=1).images] == [i["id"] for i in a.images]  # repeatable
+    assert [i["id"] for i in take_subset(train, 5, seed=2).images] != [i["id"] for i in a.images]
+    assert len(take_subset(train, 0.25, seed=1).images) == 5
+    assert take_subset(train, None, seed=1) is train
+    assert take_subset(train, 100, seed=1) is train                 # more than there is: use all

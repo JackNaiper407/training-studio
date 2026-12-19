@@ -214,7 +214,7 @@ training-studio/
   tests/                    ← run on CPU on any machine
 ```
 
-**Run config (Step 1):** see `studio/core/config.py` and `configs/examples/`. A config names registry entries by id, or describes a model (`ref`, `plugin`, `license`, `lic`) or dataset (`path`, `format`, `license`, `lic`) inline. `settings` holds only overrides; everything else comes from the plug-in's preset defaults. Unknown keys are rejected, which catches typos. Registry datasets may carry a `path`; the config's `data_path` overrides it.
+**Run config (Step 1):** see `studio/core/config.py` and `configs/examples/`. A config names registry entries by id, or describes a model (`ref`, `plugin`, `license`, `lic`) or dataset (`path`, `format`, `license`, `lic`) inline. `settings` holds only overrides; everything else comes from the plug-in's preset defaults. `subset` (a count or a fraction < 1) trains on a seeded random sample of the training images only; validation and test stay whole, and the label map comes from the full training split. Unknown keys are rejected, which catches typos. Registry datasets may carry a `path`; the config's `data_path` overrides it.
 
 ---
 

@@ -18,7 +18,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from studio.data.coco import CocoSplit, LabelMap, build_label_map, load_split
+from studio.data.coco import CocoSplit, LabelMap, build_label_map, load_split, take_subset
 from studio.eval.detection import DetectionScorer
 from studio.plugins.frameworks.base import RunContext, TrainResult
 
@@ -145,8 +145,12 @@ def train(ctx: RunContext) -> TrainResult:
     s = ctx.settings
     train_split = load_split(ctx.data_root, "train")
     valid_split = load_split(ctx.data_root, "valid")
-    labels = build_label_map(train_split)
-    ctx.log(f"Classes: {labels.names}  |  train {len(train_split.images)} images, valid {len(valid_split.images)}")
+    labels = build_label_map(train_split)  # from the full split, so a subset can't lose a rare class
+    total = len(train_split.images)
+    train_split = take_subset(train_split, ctx.run.config.subset, ctx.run.config.seed)
+    used = len(train_split.images)
+    ctx.log(f"Classes: {labels.names}  |  train {used}" + (f" of {total} (subset)" if used < total else "")
+            + f" images, valid {len(valid_split.images)}")
 
     ref = ctx.run.model.ref
     processor = _load_processor(ref, int(s["imgsz"]))
@@ -213,6 +217,8 @@ def train(ctx: RunContext) -> TrainResult:
     shutil.rmtree(ckpt_dir, ignore_errors=True)  # weights are large; the best one is in model/
 
     return TrainResult(model_dir, labels.names, {
+        "train_images": used,
+        "train_images_total": total,
         "best_epoch_checkpoint": Path(best).name if best else None,
         "best_eval_loss": best_loss,
         "epochs_run": trainer.state.epoch,

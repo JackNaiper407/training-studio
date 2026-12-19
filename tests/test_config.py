@@ -36,7 +36,7 @@ def problems(reg, **overrides) -> list[str]:
 
 
 # ------------------------------------------------------------------ examples
-@pytest.mark.parametrize("name", ["smoking-rtdetr.yaml", "inline-model-and-data.yaml"])
+@pytest.mark.parametrize("name", ["smoking-rtdetr.yaml", "smoking-quick-test.yaml", "inline-model-and-data.yaml"])
 def test_examples_are_valid(reg, name):
     run = resolve_run(load_run_config(EXAMPLES / name), reg)
     assert run.task.id == "detection" and run.license_class == "green"
@@ -164,3 +164,21 @@ def test_yaml_round_trip(tmp_path):
 def test_missing_file():
     with pytest.raises(ConfigError, match="not found"):
         load_run_config("nope.yaml")
+
+
+# ------------------------------------------------------------------ subset
+@pytest.mark.parametrize("value", [300, 1, 0.25, 0.999])
+def test_subset_accepts_counts_and_fractions(reg, value):
+    run = resolve(reg, subset=value)
+    assert run.config.subset == value
+    assert type(run.config.subset) is type(value)
+
+
+@pytest.mark.parametrize("value", [0, -5, 1.5, 0.0, "half"])
+def test_subset_rejects_bad_values(value):
+    with pytest.raises(ConfigError, match="subset"):
+        parse_run_config(base(subset=value))
+
+
+def test_subset_defaults_to_everything(reg):
+    assert resolve(reg).config.subset is None

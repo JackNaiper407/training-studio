@@ -62,6 +62,9 @@ def cmd_config_check(args: argparse.Namespace) -> int:
           + ("; export needs confirmation" if run.needs_export_confirmation else ""))
     print(f"  preset   : {run.config.preset}")
     print("  settings : " + ", ".join(f"{k}={v}" for k, v in run.settings.items()))
+    if run.config.subset is not None:
+        s = run.config.subset
+        print(f"  subset   : {s} training images" if isinstance(s, int) else f"  subset   : {s:.0%} of the training images")
     if run.bake_off:
         print("  bake-off : " + ", ".join(m.name for m in run.bake_off))
     for w in run.warnings:

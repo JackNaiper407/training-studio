@@ -127,6 +127,7 @@ def train(
         "device": {"type": hw.device, "name": hw.name, "memory_gb": hw.memory_gb},
         "preset": cfg.preset,
         "settings": run.settings,
+        "subset": cfg.subset,
         "seed": cfg.seed,
         "versions": _versions(),
     }
@@ -149,7 +150,7 @@ def train(
 
     set_seed(cfg.seed)
     tracker.log_params({"task": run.task.id, "model": run.model.ref, "dataset": str(data_root), "device": device,
-                        "preset": cfg.preset, **run.settings})
+                        "preset": cfg.preset, "subset": cfg.subset, **run.settings})
     ctx = RunContext(run, run_dir, data_root, device, tracker, log, progress)
     t0 = time.time()
     status, error, result = "failed", None, None

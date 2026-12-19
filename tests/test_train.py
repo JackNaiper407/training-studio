@@ -121,3 +121,18 @@ def test_mlflow_tracking(tiny_detector, coco_dataset, tmp_path, monkeypatch):
 
     runs = mlflow.search_runs(experiment_names=["detection"])
     assert len(runs) == 1 and "metrics.test_mAP50" in runs.columns
+
+
+def test_subset_trains_on_fewer_images_but_keeps_all_classes(tiny_detector, tmp_path):
+    from conftest import make_coco_dataset
+
+    data = make_coco_dataset(tmp_path / "data", counts={"train": 10, "valid": 2, "test": 2})
+    cfg = config(tiny_detector, data, tmp_path / "runs", subset=2,
+                 settings={"epochs": 1, "batch": 2, "imgsz": 512, "aug": "none"})
+    result = train(cfg, log=lambda _: None, progress=False)
+    assert result.status == "finished", result.error
+    run = json.loads((result.run_dir / "run.json").read_text(encoding="utf-8"))
+    assert run["subset"] == 2
+    assert run["train"]["train_images"] == 2 and run["train"]["train_images_total"] == 10
+    assert run["train"]["labels"] == ["cigarette", "smoking"]   # label map comes from the full split
+    assert result.eval["images"] == 2                            # test split untouched

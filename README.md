@@ -123,8 +123,20 @@ runs/<name>-<date>-<time>/
 ```
 
 Where to train: a Mac with Apple Silicon uses its GPU (`mps`) and is fine for a few
-thousand images. A CPU-only laptop is far too slow for real training (use it for the
-tests); use a Mac, an NVIDIA machine, or Kaggle (Step 6).
+thousand images. A CPU-only laptop is far too slow for a full run (roughly 2.7 s per
+image per epoch on a 2-core laptop CPU); use a Mac, an NVIDIA machine, or Kaggle (Step 6).
+
+**Quick test on a slow machine:** `configs/examples/smoking-quick-test.yaml` trains on
+300 random training images for 10 epochs with the backbone frozen (about 1.5–2 hours on a
+2-core CPU). It proves the pipeline on real images and gives a first, modest score:
+
+```sh
+uv run studio train configs/examples/smoking-quick-test.yaml
+```
+
+Any config can do this with `subset:` — a number of training images (`subset: 300`) or a
+fraction (`subset: 0.25`). Validation and test images are never cut, so scores stay
+comparable with full runs, and the same `seed` always picks the same images.
 
 **MLflow (optional):** after `uv sync --extra tracking`, every run is also logged to
 MLflow (`mlflow.db` in the folder you run from). Browse and compare runs with

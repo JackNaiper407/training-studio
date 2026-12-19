@@ -1,0 +1,24 @@
+# Quick test on a slow machine (e.g. a CPU-only laptop): about 1.5-2 hours on a 2-core CPU.
+# Proves the pipeline on real images and gives a first, modest score. For a real model,
+# run smoking-rtdetr.yaml on a GPU (Mac / NVIDIA / Kaggle).
+# Check it:  uv run studio config check configs/examples/smoking-quick-test.yaml
+# Train it:  uv run studio train configs/examples/smoking-quick-test.yaml
+version: 1
+name: smoking-quick-test
+project: p1
+task: detection
+model: rtdetr18            # RT-DETRv2 r18 (Apache-2.0), the smallest recommended detector
+dataset: smoking
+data_path: data/smoking    # COCO JSON export with train/ valid/ test/
+compute: local
+device: auto               # uses a GPU if this machine has one
+preset: fast
+subset: 300                # train on 300 random training images; valid/test stay whole
+settings:
+  epochs: 10
+  batch: 4
+  imgsz: 512               # smallest size: fastest
+  freeze: true             # only the detection head learns: faster, a bit less accurate
+  warmup: 50               # 300 warm-up steps would be most of this short run
+seed: 42
+output_dir: runs

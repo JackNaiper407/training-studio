@@ -13,6 +13,7 @@ so it also works for models and data that aren't in the registry.
     device: auto                 # auto | cuda | mps | cpu
     preset: balanced             # fast | balanced | accurate
     settings: {batch: 4}         # overrides; everything else comes from the plug-in's defaults
+    subset: 300                  # optional: train on 300 random training images (or a fraction, 0.25)
     tracking: auto               # auto | mlflow | none (a metrics.jsonl file is always written)
 
 Relative paths (data_path, output_dir) are relative to the folder `studio` is run from.
@@ -22,10 +23,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, ValidationError
 
 from studio.core.licenses import DESCRIPTION, LicenseClass, needs_export_confirmation, worst
 from studio.core.registry import (
@@ -91,6 +92,9 @@ class RunConfig(_Base):
     device: Device = "auto"
     preset: Preset = "balanced"
     settings: dict[str, Any] = Field(default_factory=dict)
+    # Train on part of the training images: a count (300) or a fraction (0.25). Validation and test
+    # stay whole, so scores stay comparable with full runs. The same seed picks the same images.
+    subset: PositiveInt | Annotated[float, Field(gt=0, lt=1)] | None = None
     bake_off: BakeOff | None = None
     seed: int = 42
     output_dir: str = "runs"
