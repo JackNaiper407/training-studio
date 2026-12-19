@@ -183,6 +183,7 @@ export interface Progress {
   seconds_per_step?: number | null;
   eval_loss?: number;
   updated?: number;
+  message?: string; // e.g. "on Kaggle, session 2" or "waiting for a Kaggle GPU"
 }
 
 export interface RunView {

@@ -29,6 +29,8 @@ class ComputeAdapter(ABC):
 
     max_parallel: int = 1     # jobs at once on one instance
     this_machine: bool = False  # True: runs where the backend runs (its hardware is detected, not configured)
+    # False: the work goes on elsewhere when the backend closes (Kaggle); True: trainings are asked to stop.
+    stops_with_backend: bool = True
 
     def __init__(self, entry: Adapter, instance: ComputeInstance):
         self.entry = entry

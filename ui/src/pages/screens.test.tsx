@@ -12,6 +12,7 @@ import { compareRows } from "./Compare";
 import { splitPercent } from "./Data";
 import Evaluate from "./Evaluate";
 import RegistryPage from "./RegistryPage";
+import Runs from "./Runs";
 import TryIt, { Timeline } from "./TryIt";
 
 const registry = {
@@ -72,10 +73,11 @@ beforeEach(() => {
   posted.length = 0;
   hasAnalysis = true;
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const body = init?.body instanceof FormData ? init.body : init?.body ? JSON.parse(String(init.body)) : undefined;
     if (init?.method === "POST") posted.push({ url, body });
     if (url === "/api/registry") return reply(registry);
     if (url === "/api/runs") return reply([run, crun]);
+    if (url === "/api/runs/import") return reply({ ...run, id: "imported-1" }, 201);
     if (url === "/api/runs/r1") return reply(run);
     if (url === "/api/runs/c1") return reply(crun);
     if (url === "/api/runs/c1/analysis") return reply(classAnalysis);
@@ -189,6 +191,18 @@ describe("Evaluate", () => {
     wrap(<Evaluate />, "/evaluate?run=r1");
     fireEvent.click(await screen.findByRole("button", { name: /Find the mistakes/ }));
     await waitFor(() => expect(posted.map((p) => p.url)).toContain("/api/runs/r1/analysis"));
+  });
+});
+
+describe("Runs", () => {
+  it("imports a run trained elsewhere from its .zip", async () => {
+    wrap(<Runs />, "/runs");
+    expect(await screen.findByRole("button", { name: /Import a run/ })).toBeInTheDocument();
+    const zip = new File(["PK"], "colab-run.zip", { type: "application/zip" });
+    fireEvent.change(screen.getByLabelText("Run archive (.zip)"), { target: { files: [zip] } });
+    await waitFor(() => expect(posted.some((x) => x.url === "/api/runs/import")).toBe(true));
+    const sent = posted.find((x) => x.url === "/api/runs/import")!.body as FormData;
+    expect((sent.get("file") as File).name).toBe("colab-run.zip");
   });
 });
 

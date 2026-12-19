@@ -10,6 +10,8 @@
     studio evaluate RUN               where a trained model goes wrong on the test split (analysis.json)
     studio export RUN --format onnx   export a trained model for deployment (license-checked)
     studio serve [--open]             start the app and its backend (http://127.0.0.1:8765, this machine only)
+    studio colab FILE [-o NB]         write a Colab notebook that trains a run config (you run it in Colab)
+    studio import-run ZIP             add a run folder zipped elsewhere (e.g. by the Colab notebook) to runs/
 """
 
 from __future__ import annotations
@@ -254,6 +256,35 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_colab(args: argparse.Namespace) -> int:
+    import json
+
+    from studio.plugins.compute.colab import colab_notebook
+
+    try:
+        cfg = load_run_config(args.config)
+        resolve_run(cfg, load_registry(args.registry))
+    except (ConfigError, RegistryError) as e:
+        return _print_problems("Can't make a notebook for this config", getattr(e, "problems", [str(e)]))
+    text = Path(args.config).read_text(encoding="utf-8")
+    out = Path(args.out or f"{cfg.name or Path(args.config).stem}.ipynb")
+    out.write_text(json.dumps(colab_notebook(text, args.registry), indent=1), encoding="utf-8")
+    print(f"Notebook: {out}")
+    print("Open it in Colab (colab.research.google.com > File > Upload notebook) and follow its first cell.")
+    return 0
+
+
+def cmd_import_run(args: argparse.Namespace) -> int:
+    from studio.plugins.compute.remote import RunImportError, import_run
+
+    try:
+        run = import_run(Path(args.archive), Path(args.runs), args.registry, args.name)
+    except RunImportError as e:
+        return _print_problems("Can't import", [str(e)])
+    print(f"Imported: {run}")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -360,6 +391,19 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--registry", help="registry folder (default: the repo's registry/)")
     sv.add_argument("--open", action="store_true", help="open the app in the browser once the server is up")
     sv.set_defaults(func=cmd_serve)
+
+    co = sub.add_parser("colab", help="write a Colab notebook that trains a run config (you run it in Colab)")
+    co.add_argument("config", help="run config YAML")
+    co.add_argument("-o", "--out", help="notebook file (default: <run name>.ipynb)")
+    co.add_argument("--registry", help="registry folder (default: the repo's registry/)")
+    co.set_defaults(func=cmd_colab)
+
+    ir = sub.add_parser("import-run", help="add a run folder zipped elsewhere (e.g. the Colab notebook's) to runs/")
+    ir.add_argument("archive", help="the .zip file")
+    ir.add_argument("--runs", default="runs", help="folder to put it in (default: runs)")
+    ir.add_argument("--name", help="run name (default: the run's own)")
+    ir.add_argument("--registry", help="registry folder (default: the repo's registry/)")
+    ir.set_defaults(func=cmd_import_run)
     return parser
 
 

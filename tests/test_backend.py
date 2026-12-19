@@ -102,7 +102,9 @@ def test_health_registry_and_compute(api):
     local = compute["local"]
     assert local["this_machine"] and local["state"] == "idle"
     assert local["gpu"] == "No GPU (Test CPU)"          # detected hardware, not the registry's sample value
-    assert compute["kaggle"]["state"] == "unavailable" and "Step 6" in compute["kaggle"]["problem"]
+    # Kaggle can run jobs once installed and signed in; here it says what to do instead.
+    assert compute["kaggle"]["state"] == "unavailable" and "kaggle auth login" in compute["kaggle"]["problem"]
+    assert compute["a100"]["state"] == "unavailable" and "can't run jobs from the app yet" in compute["a100"]["problem"]
 
 
 def test_registry_add_validates_and_saves(api):
@@ -428,3 +430,34 @@ def test_explains_how_to_build_when_app_missing(tmp_path):
     with _ui_client(tmp_path, tmp_path / "no-such-dist") as c:
         r = c.get("/train")
         assert r.status_code == 200 and "npm run build" in r.text
+
+
+# --------------------------------------------------------------------------- Colab (manual) and imported runs
+def test_colab_notebook_for_a_config_and_importing_its_run(api, tmp_path):
+    cfg = {"version": 1, "name": "colab run", "task": "detection", "model": "rtdetr18", "dataset": "smoking",
+           "compute": "colab"}
+    r = api.post("/api/colab", json={"config": cfg})
+    assert r.status_code == 200, r.text
+    assert 'filename="colab-run.ipynb"' in r.headers["content-disposition"]
+    nb = r.json()
+    assert nb["nbformat"] == 4 and any("studio_session.py" in "".join(c["source"]) for c in nb["cells"])
+    assert api.post("/api/colab", json={"config": {**cfg, "model": "nope"}}).status_code == 422
+
+    import zipfile
+
+    archive = tmp_path / "colab-run.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("run.json", json.dumps({"name": "colab-run", "status": "finished", "task": "detection",
+                                           "started": "2026-12-19T10:00:00", "dataset": {"path": "/content/data"}}))
+        z.writestr("config.yaml", "task: detection\n")
+        z.writestr("home-config.yaml", "version: 1\nname: colab-run\ntask: detection\nmodel: rtdetr18\n"
+                                       "dataset: smoking\n")
+    with archive.open("rb") as f:
+        r = api.post("/api/runs/import", files={"file": ("colab-run.zip", f, "application/zip")})
+    assert r.status_code == 201, r.text
+    run = r.json()
+    assert run["id"] == "colab-run-20261219-100000" and run["status"] == "finished"
+    assert run["dataset"]["path"] == "data/smoking"                    # the registry dataset's path on this machine
+    assert run["id"] in [v["id"] for v in api.get("/api/runs").json()]
+    r = api.post("/api/runs/import", files={"file": ("notes.txt", b"hi", "text/plain")})
+    assert r.status_code == 422

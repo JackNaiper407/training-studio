@@ -17,7 +17,12 @@
     "vram": 16,
     "speed": 0.35,
     "cost": 0,
-    "note": "21 h of 30 h GPU left this week"
+    "note": "Free GPUs: about 30 h a week. Needs: uv sync --extra kaggle, then uv run kaggle auth login",
+    "config": {
+      "acc": "T4 16GB",
+      "session_hours": 11,
+      "max_sessions": 3
+    }
   },
   {
     "id": "a100",

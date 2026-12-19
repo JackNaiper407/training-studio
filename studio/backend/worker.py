@@ -92,7 +92,15 @@ class Worker:
         for job_id, job in list(self._jobs.items()):
             row = self.store.get(job_id)
             if row and row.status == "running":
+                if job.kind in TRAINING and not self._stops_with_backend(row.compute):
+                    continue  # e.g. a Kaggle session: it carries on there; Resume picks it up again
                 self.stop(job_id, force=job.kind in LIGHT)
+
+    def _stops_with_backend(self, compute_id: str) -> bool:
+        try:
+            return self.adapter(compute_id).stops_with_backend
+        except AdapterNotAvailable:
+            return True
 
     def _loop(self) -> None:
         while not self._stop.is_set():
@@ -195,6 +203,9 @@ class Worker:
             elif code is None:
                 status = "stopped"  # ended without a word: power cut, crash, closed window
                 error = "The training process ended unexpectedly; resume continues from the last checkpoint."
+                if not self._stops_with_backend(row.compute):
+                    error = ("The app was closed while this run was training elsewhere. Resume picks it up again: "
+                             "it waits for a session that is still running there, then collects the results.")
             if status == "failed":
                 error = (info.get("error") if info.get("status") == "failed" else None) \
                     or _last_session_problem(row.log_path) or f"exit code {code}"

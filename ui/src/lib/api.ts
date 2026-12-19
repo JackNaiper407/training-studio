@@ -62,6 +62,29 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export type RunConfigObject = Record<string, unknown>;
 
+/** POST, then save the response as a file (e.g. the Colab notebook). Errors are thrown like request()'s. */
+async function download(path: string, body: unknown, fallbackName: string): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, "Can't reach the backend. Start it with: uv run studio serve");
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    const d = (data?.detail ?? {}) as { message?: string; problems?: string[] };
+    throw new ApiError(res.status, d.message ?? `Request failed (${res.status})`, d.problems ?? []);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return name;
+}
+
 export const api = {
   health: () => request<{ ok: boolean; api_version: number; home: string }>("GET", "/api/health"),
   registry: () => request<Registry>("GET", "/api/registry"),
@@ -71,6 +94,12 @@ export const api = {
   runs: () => request<RunView[]>("GET", "/api/runs"),
   run: (id: string) => request<RunView>("GET", `/api/runs/${encodeURIComponent(id)}`),
   createRun: (config: RunConfigObject) => request<RunView>("POST", "/api/runs", { config }),
+  colabNotebook: (config: RunConfigObject) => download("/api/colab", { config }, "training.ipynb"),
+  importRun: (file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<RunView>("POST", "/api/runs/import", body);
+  },
   stopRun: (id: string, force = false) =>
     request<RunView>("POST", `/api/runs/${encodeURIComponent(id)}/stop${force ? "?force=true" : ""}`),
   resumeRun: (id: string) => request<RunView>("POST", `/api/runs/${encodeURIComponent(id)}/resume`),

@@ -36,6 +36,11 @@ dependencies = [
 tracking = [
     "mlflow>=3.0",          # Apache-2.0 (stores runs in a local SQLite file, mlflow.db)
 ]
+# Training on Kaggle from the app (`uv sync --extra kaggle`). Optional: the Kaggle CLI is Apache-2.0, but it
+# pulls in python-slugify -> text-unidecode (Artistic-1.0 or GPL), so it stays out of the default install.
+kaggle = [
+    "kaggle>=2.2",          # Apache-2.0
+]
 
 [project.scripts]
 studio = "studio.cli:main"

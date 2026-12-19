@@ -229,6 +229,44 @@ with Pillow rather than PyTorch, so scores can differ by a few hundredths at mos
 The annotated video uses the `mp4v` codec: it plays in VLC and most players, but some
 browsers need it converted to H.264 first.
 
+### 4. Train on a free GPU: Kaggle or Colab
+
+A machine without a fast GPU can send training elsewhere. Pick the compute on the Train screen,
+or set `compute:` in a config.
+
+**Kaggle (the app runs it for you).** About 30 free GPU hours a week. Once per machine:
+
+```sh
+uv sync --extra kaggle        # the Kaggle command-line tool (optional: not in the default install)
+uv run kaggle auth login      # opens kaggle.com in your browser; nothing to paste into the app
+```
+
+Kaggle also needs a verified phone number on your account before it gives notebooks a GPU or
+internet access. Then choose **Kaggle** on the Train screen and press Start. The app:
+
+- uploads the dataset once, as a **private** Kaggle dataset named after its contents
+  (the same data is reused by later runs);
+- runs each session as a **private** Kaggle notebook (`studio-<run>-s1`, `-s2`, ...) with progress,
+  loss and log shown on the run page as usual (checked once a minute);
+- ends each session itself after 11 hours (Kaggle stops them at 12) with a checkpoint, and starts
+  the next session from it, up to 3 sessions per run (both set on the Kaggle compute entry);
+- brings the run folder back to `runs/` when it's done, so Evaluate, Try it and Export work here.
+
+Kaggle can't stop a running session from outside: **Stop** lets the current session run to its
+end and starts no new one; **Force stop** deletes that session's notebook (its work is lost).
+Closing the app doesn't stop a Kaggle run; after restarting, **Resume** picks it up again.
+
+**Colab (you run it).** Colab's free tier doesn't allow remote control, so the app writes a
+notebook instead: choose **Colab notebook** on the Train screen and press *Download Colab notebook*
+(or `uv run studio colab config.yaml`). Open it at colab.research.google.com and follow its first
+cell. It keeps the run folder on your Google Drive, so if Colab disconnects, *Run all* again
+continues from the last checkpoint. At the end it downloads `<run>.zip`; bring it back with
+**Runs > Import a run** or:
+
+```sh
+uv run studio import-run my-run.zip    # into runs/, pointed at this machine's copy of the dataset
+```
+
 ## The app
 
 The app's screens run in your browser and talk to the backend on this machine.

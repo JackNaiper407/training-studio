@@ -35,6 +35,7 @@ const registry = {
 const compute = [
   { id: "local", name: "This machine", gpu: "No GPU", vram: 0, speed: 1, cost: 0, manual: false, can_run_jobs: true, this_machine: true, hardware: null, problem: null, running: [], queued: 0, state: "idle", adapter: null },
   { id: "kaggle", name: "Kaggle", gpu: "T4", vram: 16, speed: 0.35, cost: 0, manual: false, can_run_jobs: false, this_machine: false, hardware: null, problem: "not yet", running: [], queued: 0, state: "unavailable", adapter: null },
+  { id: "colab", name: "Colab notebook", gpu: "T4 15GB", vram: 15, speed: 0.35, cost: 0, manual: true, can_run_jobs: false, this_machine: false, hardware: null, problem: "run by hand", running: [], queued: 0, state: "unavailable", adapter: null },
 ];
 const check = {
   ok: true,
@@ -63,6 +64,8 @@ beforeEach(() => {
     if (url === "/api/compute") return reply(compute);
     if (url === "/api/config/check") return reply(check);
     if (url === "/api/runs") return reply({ id: "new-run-1" }, 201);
+    if (url === "/api/colab")
+      return Promise.resolve(new Response("{}", { headers: { "Content-Disposition": 'attachment; filename="my-run.ipynb"' } }));
     return reply({ detail: { message: "not found" } }, 404);
   });
 });
@@ -111,6 +114,23 @@ describe("Train screen", () => {
     expect(run?.body).toEqual({
       config: { task: "detection", model: "rtdetr18", dataset: "smoking", compute: "local", preset: "fast", settings: { epochs: 3 }, project: "p1" },
     });
+  });
+
+  it("offers a Colab notebook instead of Start for compute you run by hand", async () => {
+    const created = vi.fn(() => "blob:nb");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    renderTrain();
+    fireEvent.click(await screen.findByRole("radio", { name: /Colab notebook/ }));
+    expect(screen.getByText("You run it")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Start training/ })).not.toBeInTheDocument();
+    const download = screen.getByRole("button", { name: /Download Colab notebook/ });
+    await waitFor(() => expect(download).toBeEnabled());
+    fireEvent.click(download);
+    expect(await screen.findByText(/Saved my-run.ipynb/)).toBeInTheDocument();
+    expect(posted.find((x) => x.url === "/api/colab")?.body).toMatchObject({ config: { compute: "colab" } });
+    expect(click).toHaveBeenCalled();
+    click.mockRestore();
   });
 
   it("won't start with a model whose plug-in can't train yet", async () => {

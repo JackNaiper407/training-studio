@@ -58,7 +58,10 @@ function ProgressCard({ run }: { run: RunView }) {
   return (
     <Card title="Progress">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-semibold">{(p.phase && PHASE[p.phase]) ?? p.phase ?? ""}</span>
+        <span className="font-semibold">
+          {(p.phase && PHASE[p.phase]) ?? p.phase ?? ""}
+          {p.message && <span className="ml-2 font-normal text-mute">{p.message}</span>}
+        </span>
         <span className="text-sm text-mute">
           {p.step != null && p.total_steps ? `step ${p.step} of ${p.total_steps}` : ""}
           {p.epoch != null && p.epochs ? ` · epoch ${Math.min(Math.floor(p.epoch) + 1, Math.round(p.epochs))} of ${Math.round(p.epochs)}` : ""}
@@ -107,7 +110,7 @@ function Scores({ run, metrics }: { run: RunView; metrics: string[] }) {
                   <td className="py-2 pr-4 font-semibold">{name}</td>
                   {cols.map((c) => (
                     <td key={c} className="py-2 pr-4">
-                      {c === "boxes" ? vals[c] : score(vals[c])}
+                      {c === "boxes" || c === "images" ? vals[c] : score(vals[c])}
                     </td>
                   ))}
                 </tr>

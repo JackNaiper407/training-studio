@@ -206,6 +206,7 @@ export default function Train() {
   });
   const pending = Boolean(config) && JSON.stringify(config) !== configKey;
 
+  const notebook = useMutation({ mutationFn: () => api.colabNotebook(config!) });
   const start = useMutation({
     mutationFn: () => api.createRun(config!),
     onSuccess: (run) => {
@@ -246,8 +247,9 @@ export default function Train() {
   if (!pending && checkError) problems.push(...(checkError.problems.length ? checkError.problems : [checkError.message]));
   if (model && !canTrain(model, registry.plugins)) problems.push(`${plugin?.name ?? model.plugin} can't train yet in this version: pick a model that uses another plug-in.`);
   if (dataset && dataset.available === false) problems.push(`The files for "${dataset.name}" aren't on this machine${dataset.path ? ` (expected in ${dataset.path})` : ""}.`);
-  if (selectedCompute && !selectedCompute.can_run_jobs) problems.push(selectedCompute.problem ?? `${selectedCompute.name} can't run jobs yet.`);
-  const startError = start.error instanceof ApiError ? start.error : null;
+  const manual = Boolean(selectedCompute?.manual);
+  if (selectedCompute && !selectedCompute.can_run_jobs && !manual) problems.push(selectedCompute.problem ?? `${selectedCompute.name} can't run jobs yet.`);
+  const startError = (manual ? notebook.error : start.error) instanceof ApiError ? ((manual ? notebook.error : start.error) as ApiError) : null;
 
   const est = check.data?.estimate;
   const canStart = Boolean(config) && !pending && check.isSuccess && !check.isPlaceholderData && problems.length === 0;
@@ -354,11 +356,11 @@ export default function Train() {
             <div className="grid gap-2 sm:grid-cols-2">
               {compute.length === 0 && <Spinner />}
               {compute.map((c) => (
-                <ChoiceRow key={c.id} name="compute" value={c.id} checked={form.compute === c.id} disabled={!c.can_run_jobs} onSelect={() => set({ compute: c.id })}>
+                <ChoiceRow key={c.id} name="compute" value={c.id} checked={form.compute === c.id} disabled={!c.can_run_jobs && !c.manual} onSelect={() => set({ compute: c.id })}>
                   <div className="flex flex-wrap items-center gap-2">
                     <b>{c.name}</b>
                     {c.state === "busy" && <Badge tone="info">Busy{c.queued ? ` · ${c.queued} waiting` : ""}</Badge>}
-                    {!c.can_run_jobs && <Badge tone="unk">Not connected yet</Badge>}
+                    {c.manual ? <Badge tone="info">You run it</Badge> : !c.can_run_jobs && <Badge tone="unk">Not connected yet</Badge>}
                   </div>
                   <div className="mt-1 text-sm text-mute">
                     {c.gpu}
@@ -520,9 +522,22 @@ export default function Train() {
             </Notice>
           )}
 
-          <Button variant="primary" className="w-full" disabled={!canStart} busy={start.isPending} onClick={() => start.mutate()}>
-            Start training
-          </Button>
+          {manual ? (
+            <>
+              <Button variant="primary" className="w-full" disabled={!canStart} busy={notebook.isPending} onClick={() => notebook.mutate()}>
+                Download Colab notebook
+              </Button>
+              <p className="text-[13px] text-mute">
+                {notebook.isSuccess ? `Saved ${notebook.data}. ` : ""}
+                Open it at colab.research.google.com (File, Upload notebook) and follow its first cell. When it's done it
+                downloads the run as a .zip: bring it back with Runs, Import a run.
+              </p>
+            </>
+          ) : (
+            <Button variant="primary" className="w-full" disabled={!canStart} busy={start.isPending} onClick={() => start.mutate()}>
+              Start training
+            </Button>
+          )}
 
           {check.data?.config_yaml && (
             <div>

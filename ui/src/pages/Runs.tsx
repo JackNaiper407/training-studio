@@ -1,8 +1,11 @@
 // Runs: every run, from the app or the command line, newest first.
 
-import { Plus } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Plus, Upload } from "lucide-react";
+import { useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import { Button, LicenseBadge, Notice, PageHead, ProgressBar, Spinner, StatusBadge } from "@/components/ui";
+import { api } from "@/lib/api";
 import { duration, score, when } from "@/lib/format";
 import { useRegistry, useRuns } from "@/lib/queries";
 import type { RunView } from "@/lib/types";
@@ -17,6 +20,15 @@ export default function Runs() {
   const runs = useRuns();
   const reg = useRegistry();
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const importRun = useMutation({
+    mutationFn: (file: File) => api.importRun(file),
+    onSuccess: (run) => {
+      qc.invalidateQueries({ queryKey: ["runs"] });
+      navigate(`/runs/${encodeURIComponent(run.id)}`);
+    },
+  });
 
   return (
     <>
@@ -24,11 +36,29 @@ export default function Runs() {
         title="Runs"
         sub="Runs started here or with `studio train` from a terminal. Click a run for live progress, logs and scores."
         actions={
-          <Button variant="primary" onClick={() => navigate("/train")}>
-            <Plus className="size-4" aria-hidden /> New run
-          </Button>
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".zip"
+              className="hidden"
+              aria-label="Run archive (.zip)"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) importRun.mutate(file);
+                e.target.value = "";
+              }}
+            />
+            <Button busy={importRun.isPending} onClick={() => fileInput.current?.click()} title="Add a run trained elsewhere, e.g. the .zip a Colab notebook downloaded">
+              <Upload className="size-4" aria-hidden /> Import a run
+            </Button>
+            <Button variant="primary" onClick={() => navigate("/train")}>
+              <Plus className="size-4" aria-hidden /> New run
+            </Button>
+          </>
         }
       />
+      {importRun.isError && <Notice tone="bad">Couldn't import: {(importRun.error as Error).message}</Notice>}
       {runs.isPending && <Spinner />}
       {runs.isError && <Notice tone="bad">{(runs.error as Error).message}</Notice>}
       {runs.data?.length === 0 && <Notice>No runs yet. Start one from the Train screen.</Notice>}

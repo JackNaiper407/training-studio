@@ -19,12 +19,12 @@ class AdapterNotAvailable(RuntimeError):
 
 
 def load_adapter(entry: Adapter, instance: ComputeInstance) -> ComputeAdapter:
-    if not entry.impl:
-        raise AdapterNotAvailable(
-            f"'{instance.name}' ({entry.name}) can't run jobs from the app yet. Use 'This machine' for now; "
-            "Kaggle comes in build Step 6 and cloud later.")
     if not entry.auto:
         raise AdapterNotAvailable(f"'{instance.name}' is run by hand, so the app can't start jobs on it.")
+    if not entry.impl:
+        raise AdapterNotAvailable(
+            f"'{instance.name}' ({entry.name}) can't run jobs from the app yet. Use 'This machine' or Kaggle "
+            "for now; cloud comes later.")
     module_name, _, class_name = entry.impl.partition(":")
     try:
         module = importlib.import_module(module_name)

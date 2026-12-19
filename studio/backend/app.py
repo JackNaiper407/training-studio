@@ -22,10 +22,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 import yaml
-from fastapi import Body, FastAPI, HTTPException, Query, Request
+from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from studio.backend.estimates import estimate
@@ -193,7 +193,7 @@ class Backend:
         status = self.compute_status(run.compute.id)
         est = estimate(run, self.registry, counts, run.compute, status["hardware"], self.history(),
                        local=status["this_machine"])
-        if not status["can_run_jobs"]:
+        if not status["can_run_jobs"] and not run.compute.manual:  # run by hand: config.py already says so
             est["warnings"].append(status["problem"])
         return run, est, data_warnings
 
@@ -425,6 +425,41 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
             compute_id = "local"
         backend.store.add("resume", run_id, run_dir, compute_id, log_path=run_dir / "train.log")
         return run_view(run_id, run_dir, backend.store)
+
+    @app.post("/api/colab")
+    def colab(body: ConfigBody):
+        """A Colab notebook that trains this config (Colab is run by hand: you open the notebook and run it)."""
+        from studio.core.config import resolve_run
+        from studio.plugins.compute.colab import colab_notebook
+
+        cfg = backend.parse_config(body)                         # resolve_run below raises ConfigError
+        run = resolve_run(cfg, backend.registry)
+        if not cfg.name:  # named like a run started here: <model>-<dataset>
+            cfg = cfg.model_copy(update={"name": f"{run.model.id or 'model'}-{run.dataset.id or 'data'}"})
+        name = re.sub(r"[^A-Za-z0-9_.-]+", "-", cfg.name).strip("-") or "run"
+        nb = colab_notebook(dump_run_config(cfg), backend.registry_dir)
+        return Response(json.dumps(nb, indent=1), media_type="application/x-ipynb+json",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.ipynb"'})
+
+    @app.post("/api/runs/import", status_code=201)
+    def import_run_zip(file: UploadFile = File(...)):
+        """Add a run folder zipped on another machine (the Colab notebook's download) to runs/."""
+        import shutil
+        import tempfile
+
+        from studio.plugins.compute.remote import RunImportError, import_run
+
+        if not (file.filename or "").lower().endswith(".zip"):
+            raise HTTPException(422, {"message": "choose the .zip file the notebook downloaded"})
+        with tempfile.TemporaryDirectory(dir=backend.home / ".studio") as tmp:
+            archive = Path(tmp) / "run.zip"
+            with archive.open("wb") as f:
+                shutil.copyfileobj(file.file, f, 1024 * 1024)
+            try:
+                run_dir = import_run(archive, backend.home / "runs", backend.registry_dir)
+            except RunImportError as e:
+                raise HTTPException(422, {"message": str(e)}) from None
+        return run_view(run_dir.name, run_dir, backend.store, detail=True)
 
     @app.get("/api/runs/{run_id}/logs")
     def run_logs(run_id: str, tail: int = Query(200, ge=1, le=5000)):
