@@ -7,6 +7,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+
+class StopRequested(Exception):
+    """Raised by a plug-in when training ended because a stop was requested (ctx.stop_requested()).
+    The plug-in saves a checkpoint first, so the run can be resumed."""
+
 from studio.core.config import ResolvedRun
 from studio.core.registry import FrameworkPlugin
 from studio.runner.tracking import Tracker
@@ -22,6 +27,9 @@ class RunContext:
     log: Callable[[str], None] = print
     progress: bool = True   # show progress bars (off in tests and in the backend's worker)
     resume_from: Path | None = None  # a checkpoint folder to continue from (`studio train --resume`)
+    # Live progress (progress.json) and stop requests (the backend's Stop button); no-ops by default.
+    report: Callable[..., None] = lambda **fields: None
+    stop_requested: Callable[[], bool] = lambda: False
 
     @property
     def settings(self) -> dict[str, Any]:

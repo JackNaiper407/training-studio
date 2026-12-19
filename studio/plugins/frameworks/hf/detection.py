@@ -21,7 +21,7 @@ from PIL import Image
 from studio.data.coco import CocoSplit, LabelMap, build_label_map, load_split, take_subset
 from studio.eval.detection import DetectionScorer
 from studio.inference.base import Detection, Detector
-from studio.plugins.frameworks.base import RunContext, TrainResult
+from studio.plugins.frameworks.base import RunContext, StopRequested, TrainResult
 from studio.runner.resume import checkpoint_step
 
 EVAL_SCORE_THRESHOLD = 0.01  # keep low-confidence boxes for mAP; Precision/Recall use the scorer's 0.5
@@ -149,7 +149,36 @@ def _callbacks(ctx: RunContext, patience: int):
                     ctx.log(f"Early stop: validation loss hasn't improved for {patience} epochs.")
                     control.should_training_stop = True
 
-    return [ToTracker(), EarlyStop()]
+    class Progress(TrainerCallback):
+        """progress.json for the backend/UI, and a clean stop: save a checkpoint at this step, then end."""
+
+        def _report(self, args, state, force=False, **extra):
+            ctx.report(force=force, phase="training", step=state.global_step, total_steps=state.max_steps,
+                       epoch=round(state.epoch or 0, 3), epochs=args.num_train_epochs, **extra)
+
+        def on_train_begin(self, args, state, control, **kw):
+            self._report(args, state, force=True)
+
+        def on_step_end(self, args, state, control, **kw):
+            self._report(args, state)
+            if ctx.stop_requested() and not control.should_training_stop:
+                ctx.log(f"Stop requested: saving a checkpoint at step {state.global_step}, then stopping.")
+                control.should_save = True
+                control.should_training_stop = True
+                self.stopping = True
+
+        def on_epoch_end(self, args, state, control, **kw):
+            # Stopping mid-epoch still ends the epoch, which would validate (minutes on a CPU) and save again.
+            # The checkpoint is already saved at the stop step, so skip both.
+            if getattr(self, "stopping", False):
+                control.should_evaluate = False
+                control.should_save = False
+
+        def on_evaluate(self, args, state, control, metrics=None, **kw):
+            loss = (metrics or {}).get("eval_loss")
+            self._report(args, state, force=True, **({"eval_loss": round(loss, 4)} if loss is not None else {}))
+
+    return [ToTracker(), EarlyStop(), Progress()]
 
 
 def train(ctx: RunContext) -> TrainResult:
@@ -220,6 +249,8 @@ def train(ctx: RunContext) -> TrainResult:
         total_steps = steps_per_epoch * int(s["epochs"])
         ctx.log(f"Resuming from {ctx.resume_from.name} (step {checkpoint_step(ctx.resume_from)} of {total_steps}).")
     trainer.train(resume_from_checkpoint=str(ctx.resume_from) if ctx.resume_from else None)
+    if ctx.stop_requested():
+        raise StopRequested(f"stopped at step {trainer.state.global_step} of {trainer.state.max_steps}")
 
     # Keep the epoch with the lowest validation loss.
     best = trainer.state.best_model_checkpoint

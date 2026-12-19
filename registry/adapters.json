@@ -1,5 +1,12 @@
 [
   {
+    "id": "local",
+    "name": "This machine",
+    "auto": true,
+    "impl": "studio.plugins.compute.local:LocalAdapter",
+    "fields": []
+  },
+  {
     "id": "ssh",
     "name": "Own GPU machine (worker agent)",
     "auto": true,

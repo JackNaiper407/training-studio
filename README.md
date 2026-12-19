@@ -7,7 +7,7 @@ Start with CLAUDE.md: it has the full context, decisions and build plan.
 - prototype/index.html: clickable UX prototype (open in a browser)
 - notebooks/: working RT-DETRv2 smoking-detection notebook (reference)
 - registry/: seed registry data (tasks, plug-ins, models, compute)
-- studio/: the Python package: `core/` (registry, licenses, run configs), `data/` (dataset readers), `eval/` (scoring), `inference/` (predict, ONNX), `plugins/` (framework plug-ins), `runner/` (training runner), and the `studio` command
+- studio/: the Python package: `core/` (registry, licenses, run configs), `data/` (dataset readers), `eval/` (scoring), `inference/` (predict, ONNX), `plugins/` (framework and compute plug-ins), `runner/` (training runner), `backend/` (the API), and the `studio` command
 - configs/examples/: sample run configs
 - docs/design-chat-history.txt: the planning conversation this project came from
 
@@ -196,6 +196,44 @@ with Pillow rather than PyTorch, so scores can differ by a few hundredths at mos
 
 The annotated video uses the `mp4v` codec: it plays in VLC and most players, but some
 browsers need it converted to H.264 first.
+
+## The backend API (what the app's screens will use)
+
+```sh
+uv run studio serve
+```
+
+Then open **http://127.0.0.1:8765/docs** for interactive API docs: every endpoint can be
+tried from the browser. Press Ctrl+C to stop the server.
+
+What it offers:
+
+| Endpoint | What for |
+|---|---|
+| `GET /api/system`, `GET /api/compute` | this machine's real hardware; which compute can run jobs |
+| `GET /api/registry`, `POST /api/registry/{kind}` | read the registry; validate and add an entry |
+| `GET /api/datasets`, `GET /api/datasets/{id}/check` | datasets, and what's actually in their folders |
+| `POST /api/config/check`, `POST /api/estimate` | check a run config; time, memory, cost and license estimates |
+| `POST /api/runs`, `GET /api/runs`, `GET /api/runs/{id}` | start (queue) a run, list runs, run details |
+| `POST /api/runs/{id}/stop`, `POST /api/runs/{id}/resume` | stop (after saving a checkpoint) and continue |
+| `GET /api/runs/{id}/events` | live progress (Server-Sent Events): status, loss, log lines |
+| `GET /api/runs/{id}/metrics`, `/logs`, `/eval` | loss history, log, scores |
+| `GET /api/compare?ids=a,b` | runs side by side, with the settings that differ |
+| `POST /api/runs/{id}/export` | export a finished run (asks for license confirmation when needed) |
+
+How it behaves:
+
+- **Each job runs as its own `studio` process** on "This machine", one training at a time;
+  others wait in a queue (`.studio/jobs.db`). A crash in training can't take the server down.
+- **Stop** saves a checkpoint at the current step, so **Resume** loses nothing.
+- **Closing the server** stops running trainings the same way; resume them later.
+- **Runs started from the command line** show up too, and so do runs a power cut ended
+  (as "stopped", ready to resume).
+- **Estimates** learn from your finished runs on the same machine; until then they're rough.
+- **It listens on this machine only** and has no login. Don't start it with `--host 0.0.0.0`
+  on a network you don't trust.
+
+Kaggle and cloud compute are listed but can't run jobs yet (Kaggle comes in build Step 6).
 
 ### Working from two machines
 

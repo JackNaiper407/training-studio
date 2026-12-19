@@ -9,9 +9,9 @@ from __future__ import annotations
 import importlib
 
 from studio.core.registry import FrameworkPlugin
-from studio.plugins.frameworks.base import Framework, RunContext, TrainResult
+from studio.plugins.frameworks.base import Framework, RunContext, StopRequested, TrainResult
 
-__all__ = ["Framework", "RunContext", "TrainResult", "load_framework", "PluginNotAvailable"]
+__all__ = ["Framework", "RunContext", "StopRequested", "TrainResult", "load_framework", "PluginNotAvailable"]
 
 
 class PluginNotAvailable(RuntimeError):

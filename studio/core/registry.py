@@ -174,6 +174,7 @@ class Model(_Entry):
 
 class Adapter(_Entry):
     auto: bool = True  # False = manual (e.g. Colab: the app generates a notebook, you run it)
+    impl: str | None = None  # "package.module:Class" that runs jobs; None = listed, but can't run jobs yet
     fields: list[Setting] = Field(default_factory=list)
 
     @model_validator(mode="after")

@@ -8,6 +8,7 @@
     studio train --resume RUN_FOLDER  continue a run that stopped partway (power cut, crash, Ctrl+C)
     studio predict MODEL --input F    run a trained model on an image, a folder of images or a video
     studio export RUN --format onnx   export a trained model for deployment (license-checked)
+    studio serve                      start the backend API (http://127.0.0.1:8765, this machine only)
 """
 
 from __future__ import annotations
@@ -104,7 +105,7 @@ def cmd_train(args: argparse.Namespace) -> int:
     what = args.file or args.resume
     try:
         reg = load_registry(args.registry)
-        result = train(args.file, reg, resume=args.resume)
+        result = train(args.file, reg, resume=args.resume, run_dir=args.run_dir, progress=not args.no_progress)
     except RegistryError as e:
         return _print_problems("Registry is invalid", e.problems)
     except (ConfigError, DataError) as e:
@@ -115,6 +116,9 @@ def cmd_train(args: argparse.Namespace) -> int:
         print("\nStopped. Continue later with: studio train --resume <the run folder shown above>", file=sys.stderr)
         return 130
 
+    if result.status == "stopped":
+        print(f"\nStopped. Continue later with: studio train --resume {result.run_dir}", file=sys.stderr)
+        return 3
     if result.status != "finished":
         print(f"\nRun failed: {result.error}\nDetails: {result.run_dir / 'run.json'}", file=sys.stderr)
         return 1
@@ -187,6 +191,23 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from studio.backend.app import BackendSettings, create_app
+
+    try:
+        app = create_app(BackendSettings(home=Path(args.home), registry_dir=args.registry, host=args.host))
+    except RegistryError as e:
+        return _print_problems("Registry is invalid", e.problems)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"! Listening on {args.host}: anyone who can reach this machine can use the API (it has no login).",
+              file=sys.stderr)
+    print(f"Training Studio backend: http://{args.host}:{args.port}  (API docs: /docs; Ctrl+C to stop)")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def _fmt(v) -> str:
     return " n/a" if v is None else f"{v:.2f}"
 
@@ -218,6 +239,8 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--resume", metavar="RUN_FOLDER",
                     help="continue a run that stopped partway, from its last complete checkpoint")
     tr.add_argument("--registry", help="registry folder (default: the repo's registry/)")
+    tr.add_argument("--run-dir", help="folder for the new run (default: <output_dir>/<name>-<date>-<time>)")
+    tr.add_argument("--no-progress", action="store_true", help="no progress bars (for log files)")
     tr.set_defaults(func=cmd_train)
 
     pr = sub.add_parser("predict", help="run a trained model on an image, a folder of images or a video")
@@ -242,6 +265,15 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--accept-license", action="store_true",
                     help="confirm you accept the license terms of a model that isn't green")
     ex.set_defaults(func=cmd_export)
+
+    sv = sub.add_parser("serve", help="start the backend API that the app's screens talk to")
+    sv.add_argument("--host", default="127.0.0.1",
+                    help="address to listen on (default 127.0.0.1: this machine only; the API has no login)")
+    sv.add_argument("--port", type=int, default=8765, help="port (default 8765)")
+    sv.add_argument("--home", default=".", help="project folder: runs/, data paths and the job database "
+                                                "(default: the current folder)")
+    sv.add_argument("--registry", help="registry folder (default: the repo's registry/)")
+    sv.set_defaults(func=cmd_serve)
     return parser
 
 

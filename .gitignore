@@ -50,3 +50,6 @@ Thumbs.db
 
 # MLflow (optional tracking extra)
 mlflow.db
+
+# Backend: job database and queued configs (per machine)
+/.studio/

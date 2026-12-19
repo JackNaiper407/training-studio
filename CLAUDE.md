@@ -184,6 +184,7 @@ UI stack decided: **React + TypeScript, Tailwind + shadcn/ui, ECharts (charts), 
 - **Predict/export (Step 3):** alert classes come from the dataset's `alert_classes` in the registry (copied into run.json and the ONNX bundle). Smoothing = ≥ `min_hits` of the last `window` checked frames; segment times are the first/last hit, not the trigger time. Video checks ~`--rate` frames/s, written with OpenCV `mp4v` (plays in VLC; browsers may need H.264, which OpenCV's Windows wheel can't write).
 - **ONNX export:** PyTorch's TorchScript exporter (`dynamo=False`, opset 17, dynamic batch) works for RT-DETRv2; the dynamo exporter is only a fallback. The export compares ONNX Runtime with PyTorch on a batch of 2. A barely trained model can have exactly tied encoder scores, so the runtimes keep different (equal) candidates; the check then compares the top scores regardless of order. The bundle's numpy/Pillow preprocessing differs from transformers' torchvision resize by rounding (≤ 2/255 per pixel), which moves scores by up to ~0.03.
 - The runner (`studio train`) always trains on the machine it runs on. The config's `compute` is recorded only; sending work to another machine is the backend's job (Step 4).
+- **Backend (Step 4):** jobs (train, resume, export) live in `.studio/jobs.db`; the run folder stays the record of the run. The worker runs each job through the compute instance's adapter (registry `adapters[].impl`, like plug-ins); "This machine" (`local`) runs `studio ...` as a separate process, one at a time, and reports detected hardware instead of registry values. Live progress is file-based so it works for any process: the runner writes `progress.json` (throttled to 1/s, atomic replace) and stops cleanly when a `.stop` file appears (saves a checkpoint at that step, status `stopped`, `studio train` exit code 3). Stop requests older than the session's start are ignored, so a stale one can't stop a resume, but one made while a job is starting up is kept. Run ids are folder names; command-line runs under `runs/` are listed too, and a run whose run.json says `running` but whose lock is free is shown as stopped (power cut). The API binds to 127.0.0.1, checks the Host header (DNS rebinding) and refuses state-changing requests from other sites' pages (Origin header); allowed browser origins are localhost (dev UI) and Tauri.
 - **Kaggle:** about 30 GPU hours per week per user, plus per-session time limits, so long jobs need checkpoint + auto-resume. **Colab free tier:** remote control (SSH, remote desktop) is disallowed and such runtimes may be terminated, so Colab stays a manual "copy this notebook" path. **Hugging Face AutoTrain** is no longer maintained, so don't build on it.
 - **Dataset licenses matter as much as model licenses:** CC BY 4.0 and CC0 are OK commercially (with attribution); CC BY-NC is not.
 - Some Hub models are non-commercial (for example, entries in the registry such as VideoMAE, ConvNeXt V2 and SegFormer are marked red). **Verify every license on the model card before marking it green.** The prototype values are a starting point, not legal advice.
@@ -202,16 +203,18 @@ training-studio/
   prototype/index.html      ← clickable UX reference (single file)
   notebooks/                ← working RT-DETRv2 notebook (reference implementation)
   studio/                   ← the Python package
-    cli.py                  ← `studio` command (check, registry/config/data check, train [--resume], predict, export)
+    cli.py                  ← `studio` command (check, registry/config/data check, train [--resume], predict, export, serve)
     core/                   ← registry models + loader, license rules, run-config schema (no heavy ML imports)
     data/                   ← dataset readers (COCO JSON), framework-agnostic
     eval/                   ← scoring shared by plug-ins (detection: mAP, precision, recall)
     inference/              ← predict (images, video segments) and the ONNX bundle runner; no training code
-    runner/                 ← standalone training runner (`train.py`), device selection, tracking
+    runner/                 ← standalone training runner (`train.py`), device + hardware detection, tracking,
+                              progress.json and stop requests (`progress.py`), resume (`resume.py`)
     plugins/
       frameworks/           ← hf/, ultralytics/, timm/, trl/, xgb/, byo/
-      compute/              ← local/, kaggle/, skypilot/, k8s/, colab/
-    backend/                ← FastAPI app (api/, db/, queue/)
+      compute/              ← base.py (ComputeAdapter), local.py; later kaggle/, skypilot/, k8s/, colab/
+    backend/                ← FastAPI app (app.py), job queue (jobs.py, SQLite), worker.py, runs.py (run views),
+                              estimates.py
   ui/                       ← React + TS app (later wrapped by Tauri)
   configs/examples/         ← sample run configs
   docs/                     ← design notes, ADRs, design-chat-history.txt
@@ -243,6 +246,7 @@ The runner picks the device automatically (`cuda` → `mps` → `cpu`). A tiny-d
 **Step 4: Backend API.** FastAPI endpoints for projects, datasets, registry (read + add), runs (create, list, stop, resume, logs), evaluate, compare, export, plus estimates (time, VRAM, cost). A job queue with a **local worker** compute adapter. Live progress over SSE or WebSocket.
 The local adapter detects and reports the real hardware of the machine it runs on (GPU name and VRAM, Apple GPU, or CPU only).
 *Done when:* a run started via the API trains on the local machine (GPU or CPU) and streams progress.
+*Status (2026-12-19): done.* `studio serve` (FastAPI on 127.0.0.1:8765, docs at /docs). Verified live on the real smoking dataset (16 images, 2 epochs, CPU): created via `POST /api/runs`, followed over SSE (step, time left, loss, log), stopped from the API (checkpoint at step 3, status stopped), resumed from checkpoint-3 and finished with test scores. "This machine" reports the detected hardware; estimates learn from finished runs (the quick-test config is estimated at 2 h 03 min from the real 2 h run). Kaggle/cloud instances are listed but can't run jobs until their adapters exist (Step 6 / later).
 
 **Step 5: UI.** React app reproducing the prototype screens against the real API: Train and Runs first, then Data, Evaluate, Compare, Try it, Export, Compute, Registry. Forms are generated from plug-in settings schemas.
 *Done when:* the full smoking workflow works from the UI.

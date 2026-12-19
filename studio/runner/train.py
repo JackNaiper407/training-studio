@@ -10,6 +10,7 @@ Each run gets its own folder:
       model/          the best epoch's weights + preprocessing (loadable again)
       eval.json       scores on the held-out test split (or valid, if there's no test split)
       checkpoints/    one per epoch while training (for --resume); removed when the run finishes
+      progress.json   live progress: phase, step of total, epoch, time left (read by the backend/UI)
       LICENSE-NOTE.txt  the model's and dataset's licenses, and the resulting class
 """
 
@@ -32,7 +33,7 @@ from studio.core.registry import Registry, load_registry
 @dataclass
 class RunResult:
     run_dir: Path
-    status: str                     # finished | failed
+    status: str                     # finished | failed | stopped
     eval: dict[str, Any] | None = None
     error: str | None = None
     warnings: list[str] = field(default_factory=list)
@@ -68,16 +69,18 @@ def _license_note(run: ResolvedRun) -> str:
     )
 
 
-def prepare(config: str | Path | RunConfig, registry: Registry | None = None) -> ResolvedRun:
-    """Load and check everything that can be checked before any heavy work. Raises ConfigError."""
+def prepare(config: str | Path | RunConfig, registry: Registry | None = None, base: Path | None = None) -> ResolvedRun:
+    """Load and check everything that can be checked before any heavy work. Raises ConfigError.
+    Relative data paths start from `base` (default: the current folder)."""
     cfg = config if isinstance(config, RunConfig) else load_run_config(config)
     run = resolve_run(cfg, registry or load_registry())
 
     problems = []
+    base = Path(base) if base else Path.cwd()
     if not run.dataset.path:
         problems.append("data_path: not set. Point it at the dataset folder (train/, valid/, test/).")
-    elif not Path(run.dataset.path).is_dir():
-        problems.append(f"data_path: folder not found: {run.dataset.path} (relative paths start from {Path.cwd()})")
+    elif not (base / run.dataset.path).is_dir():
+        problems.append(f"data_path: folder not found: {run.dataset.path} (relative paths start from {base})")
     if run.dataset.format not in SUPPORTED_FORMATS:
         problems.append(f"dataset format '{run.dataset.format}' can't be read yet; supported: {sorted(SUPPORTED_FORMATS)}")
     if problems:
@@ -106,12 +109,19 @@ def train(
     log: Callable[[str], None] = print,
     progress: bool = True,
     resume: str | Path | None = None,
+    run_dir: str | Path | None = None,
 ) -> RunResult:
     """Train, evaluate and save one run, on this machine. Config problems raise ConfigError before anything
     is written; failures during training are recorded in run.json and returned as status 'failed'.
 
     `resume` is the folder of a run that stopped partway (power cut, crash, Ctrl+C). Training continues from its
     newest complete checkpoint, in the same folder and with the same config; give no `config` then.
+
+    `run_dir` names the new run's folder instead of <output_dir>/<name>-<date>-<time> (the backend picks it, so it
+    can show the run before it starts). It must not hold a run already.
+
+    Training stops cleanly when a `.stop` file appears in the run folder (see runner/progress.py): a checkpoint
+    is saved at that step and the result has status "stopped", ready for `resume`.
 
     The config's `compute` is recorded but not acted on here: sending a run to another machine is the
     backend's job (Step 4), and on that machine it runs this same function."""
@@ -120,8 +130,13 @@ def train(
     from studio.runner.device import resolve_device
     from studio.runner.resume import RunLock
 
+    session_start = time.time()  # stop requests older than this belong to an earlier session
     if (config is None) == (resume is None):
         raise ValueError("give either a config (new run) or resume=<run folder>, not both")
+    if resume is not None and run_dir is not None:
+        raise ValueError("run_dir is for new runs; a resumed run continues in its own folder")
+    if run_dir is not None and (Path(run_dir) / "config.yaml").exists():
+        raise ConfigError([f"{run_dir}: already holds a run. Continue it with --resume, or pick a new folder."])
     prev: dict[str, Any] = {}
     if resume is not None:
         resume = Path(resume)
@@ -137,28 +152,37 @@ def train(
 
     if resume is None:
         name = cfg.name or f"{run.model.id or 'model'}-{run.dataset.id or 'data'}"
-        run_dir = Path(cfg.output_dir) / f"{name}-{datetime.now():%Y%m%d-%H%M%S}"
-        run_dir.mkdir(parents=True, exist_ok=False)
+        if run_dir is None:
+            run_dir = Path(cfg.output_dir) / f"{name}-{datetime.now():%Y%m%d-%H%M%S}"
+            run_dir.mkdir(parents=True, exist_ok=False)
+        else:
+            run_dir = Path(run_dir)
+            run_dir.mkdir(parents=True, exist_ok=True)  # the backend may have made it, for the log file
     else:
         run_dir = resume
         name = prev.get("name") or run_dir.name
     lock = RunLock(run_dir).acquire()            # raises RunBusy if another process is training into it
 
     try:
-        return _train_locked(run, framework, device, data, run_dir, name, prev, resume is not None, log, progress)
+        return _train_locked(run, framework, device, data, run_dir, name, prev, resume is not None, log, progress,
+                             session_start)
     finally:
         lock.release()
 
 
 def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path, name: str, prev: dict[str, Any],
-                  resuming: bool, log: Callable[[str], None], progress: bool) -> RunResult:
-    from studio.plugins.frameworks import RunContext
+                  resuming: bool, log: Callable[[str], None], progress: bool, session_start: float) -> RunResult:
+    from studio.plugins.frameworks import RunContext, StopRequested
     from studio.runner.device import describe
+    from studio.runner.progress import ProgressWriter, clear_stale_stop, clear_stop, stop_requested
     from studio.runner.resume import checkpoint_step, find_checkpoint, trim_metrics
     from studio.runner.tracking import make_tracker
 
     cfg = run.config
     data_root = Path(run.dataset.path)
+    clear_stale_stop(run_dir, session_start)
+    prog = ProgressWriter(run_dir)
+    prog.update(force=True, phase="preparing", step=None, total_steps=None, eta_seconds=None)
     ckpt = None
     if resuming:
         ckpt = find_checkpoint(run_dir / "checkpoints", log)
@@ -224,10 +248,21 @@ def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path,
     from transformers import set_seed  # every framework plug-in so far uses torch; seed it all once here
 
     set_seed(cfg.seed)
+    if not progress:  # log files (the backend's worker): no download / weight-loading bars either
+        from transformers.utils import logging as hf_logging
+
+        hf_logging.disable_progress_bar()
+        try:
+            from huggingface_hub.utils import disable_progress_bars
+
+            disable_progress_bars()
+        except ImportError:
+            pass
     if not resuming:
         tracker.log_params({"task": run.task.id, "model": run.model.ref, "dataset": str(data_root), "device": device,
                             "preset": cfg.preset, "subset": cfg.subset, **run.settings})
-    ctx = RunContext(run, run_dir, data_root, device, tracker, log, progress, resume_from=ckpt)
+    ctx = RunContext(run, run_dir, data_root, device, tracker, log, progress, resume_from=ckpt,
+                     report=prog.update, stop_requested=lambda: stop_requested(run_dir))
     t0 = time.time()
     earlier = float(prev.get("seconds") or 0)  # time spent before a stop or failure (unknown after a power cut)
     status, error, result = "failed", None, None
@@ -236,6 +271,7 @@ def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path,
         info["train"] = {"seconds": round(time.time() - t0, 1), "labels": trained.labels, **trained.info}
         split = "test" if "test" in data.splits else "valid"
         log(f"Evaluating on the {split} split ...")
+        prog.update(force=True, phase="evaluating", eta_seconds=None)
         t1 = time.time()
         result = framework.evaluate(ctx, trained.model_dir, split)
         result["seconds"] = round(time.time() - t1, 1)
@@ -246,6 +282,10 @@ def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path,
         tracker.log_artifact(run_dir / "eval.json")
         info.update(status="finished", eval=result["metrics"], eval_split=split)
         status = "finished"
+    except StopRequested as e:
+        status = "stopped"
+        info.update(status="stopped", error=f"{e}; continue with: studio train --resume {run_dir}")
+        log(f"Stopped ({e}). Continue later with: studio train --resume {run_dir}")
     except KeyboardInterrupt:
         status = "stopped"
         info.update(status="stopped", error="stopped by the user; continue with: studio train --resume " + str(run_dir))
@@ -258,6 +298,8 @@ def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path,
         info["finished"] = datetime.now().isoformat(timespec="seconds")
         info["seconds"] = round(earlier + time.time() - t0, 1)
         _write_json(run_dir / "run.json", info)
+        prog.update(force=True, phase={"finished": "done"}.get(status, status), eta_seconds=None)
+        clear_stop(run_dir)  # handled (or too late to matter: it came during the final scoring)
         tracker.log_artifact(run_dir / "run.json")
         tracker.finish(status)
 

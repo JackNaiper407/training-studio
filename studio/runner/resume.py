@@ -163,3 +163,15 @@ class RunLock:
 
     def __exit__(self, *exc) -> None:
         self.release()
+
+
+def run_is_busy(run_dir: Path) -> bool:
+    """True while some process holds the run's lock (is training into it). Used by the backend to tell a run that
+    is still going (started from the command line, or before a backend restart) from one a power cut ended."""
+    if not (Path(run_dir) / ".lock").exists():
+        return False
+    try:
+        RunLock(Path(run_dir)).acquire().release()
+    except RunBusy:
+        return True
+    return False
