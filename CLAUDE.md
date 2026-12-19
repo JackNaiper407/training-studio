@@ -83,14 +83,14 @@ The app and the repo must work on **any machine**, not just the one it was devel
 
 ## 4. Plug-in registry spec
 
-The JSON files in `registry/` are exported from the prototype and are the starting data. Schemas (move these to Pydantic models in `backend/`):
+The JSON files in `registry/` are exported from the prototype and are the starting data. Schemas (implemented as Pydantic models in `studio/core/registry.py` in Step 1; JSON keeps the short keys, and Python uses readable aliases such as `setting.key` for `k` and `model.license_class` for `lic`):
 
 ### Task (`registry/tasks.json`)
 ```json
 {"id":"detection","name":"Object detection","formats":["COCO JSON","YOLO txt","Pascal VOC"],
  "metrics":["mAP50","mAP50-95","Precision","Recall"],"kind":"vision"}
 ```
-`kind` ∈ `vision | video | text | llm | tabular | custom`. It drives which evaluation views and "Try it" inputs are shown.
+`kind` ∈ `vision | video | text | llm | tabular | audio | custom` (`audio` was added in Step 1; no audio task is registered yet). It drives which evaluation views and "Try it" inputs are shown.
 
 ### Framework plug-in (`registry/plugins.json`)
 ```json
@@ -183,22 +183,30 @@ UI stack decided: **React + TypeScript, Tailwind + shadcn/ui, ECharts (charts), 
 
 ## 8. Proposed folder structure
 
+All Python code lives in one package, `studio/`, so that generic names like `backend` and `plugins` never clash with other libraries on import (decided in Step 1).
+
 ```
 training-studio/
   CLAUDE.md                 ← this file
+  pyproject.toml, uv.lock   ← one lockfile for Windows, macOS and Linux
   registry/                 ← JSON registry (seed data from the prototype)
   prototype/index.html      ← clickable UX reference (single file)
   notebooks/                ← working RT-DETRv2 notebook (reference implementation)
-  backend/                  ← FastAPI app (api/, core/, db/, queue/)
-  plugins/
-    frameworks/             ← hf/, ultralytics/, timm/, trl/, xgb/, byo/
-    compute/                ← local/, kaggle/, skypilot/, k8s/, colab/
-  runner/                   ← standalone training runner (`studio train config.yaml`)
+  studio/                   ← the Python package
+    cli.py                  ← `studio` command (check, registry check, config check; later train/predict/export)
+    core/                   ← registry models + loader, license rules, run-config schema (no heavy ML imports)
+    runner/                 ← standalone training runner; device selection
+    plugins/
+      frameworks/           ← hf/, ultralytics/, timm/, trl/, xgb/, byo/
+      compute/              ← local/, kaggle/, skypilot/, k8s/, colab/
+    backend/                ← FastAPI app (api/, db/, queue/)
   ui/                       ← React + TS app (later wrapped by Tauri)
   configs/examples/         ← sample run configs
-  docs/                     ← design notes, ADRs
-  tests/
+  docs/                     ← design notes, ADRs, design-chat-history.txt
+  tests/                    ← run on CPU on any machine
 ```
+
+**Run config (Step 1):** see `studio/core/config.py` and `configs/examples/`. A config names registry entries by id, or describes a model (`ref`, `plugin`, `license`, `lic`) or dataset (`path`, `format`, `license`, `lic`) inline. `settings` holds only overrides; everything else comes from the plug-in's preset defaults. Unknown keys are rejected, which catches typos. Registry datasets may carry a `path`; the config's `data_path` overrides it.
 
 ---
 

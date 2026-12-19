@@ -1,4 +1,4 @@
-"""`studio-check`: report this machine's training device and prove PyTorch works on it."""
+"""`studio check`: report this machine's training device and prove PyTorch works on it."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import platform
 import sys
 import time
 
-from runner.device import describe, resolve_device
+from studio.runner.device import describe, resolve_device
 
 
 def smoke_test(device: str, size: int = 512) -> float:
@@ -33,7 +33,7 @@ def main() -> int:
     print(f"Python     : {platform.python_version()} ({sys.platform}, {platform.machine()})")
     print(f"PyTorch    : {torch.__version__}")
     print(f"Device     : {info.device}")
-    print(f"Hardware   : {info.name}" + (f" · {info.memory_gb} GB" if info.memory_gb else ""))
+    print(f"Hardware   : {info.name}" + (f" Â· {info.memory_gb} GB" if info.memory_gb else ""))
     try:
         secs = smoke_test(device)
     except Exception as exc:  # report clearly instead of a raw traceback

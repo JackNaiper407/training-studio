@@ -7,7 +7,8 @@ Start with CLAUDE.md: it has the full context, decisions and build plan.
 - prototype/index.html: clickable UX prototype (open in a browser)
 - notebooks/: working RT-DETRv2 smoking-detection notebook (reference)
 - registry/: seed registry data (tasks, plug-ins, models, compute)
-- runner/: standalone training runner (`studio ...` commands)
+- studio/: the Python package: `core/` (registry, licenses, run configs), `runner/`, and the `studio` command
+- configs/examples/: sample run configs
 - docs/design-chat-history.txt: the planning conversation this project came from
 
 ## Setup
@@ -69,11 +70,11 @@ uv sync
 ### 3. Check the machine
 
 ```sh
-uv run studio-check
+uv run studio check
 uv run pytest
 ```
 
-`studio-check` prints the device it picked (`cuda` → `mps` → `cpu`, first one
+`studio check` prints the device it picked (`cuda` → `mps` → `cpu`, first one
 available) and runs a quick test on it. The tests run on CPU, so they pass on any
 machine; GPU tests skip themselves when there's no GPU.
 

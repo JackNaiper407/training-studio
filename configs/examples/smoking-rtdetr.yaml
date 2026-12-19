@@ -1,0 +1,17 @@
+# Smoking detector: RT-DETRv2 r18 (Apache-2.0) on smoking-v3 (CC BY 4.0).
+# Check it:  uv run studio config check configs/examples/smoking-rtdetr.yaml
+# Train it:  uv run studio train configs/examples/smoking-rtdetr.yaml   (from Step 2)
+version: 1
+name: smoking-rtdetr18
+project: p1
+task: detection
+model: rtdetr18            # registry id (registry/models.json)
+dataset: smoking           # registry id (registry/datasets.json)
+data_path: data/smoking    # COCO JSON export with train/ valid/ test/ (data/ is never committed)
+compute: local
+device: auto               # cuda -> mps -> cpu, whichever this machine has
+preset: balanced           # fast | balanced | accurate
+settings:                  # only what differs from the plug-in's preset defaults
+  batch: 4                 # fits a 16 GB Mac; raise it on a bigger GPU
+seed: 42
+output_dir: runs

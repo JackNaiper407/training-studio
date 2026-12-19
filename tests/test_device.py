@@ -1,8 +1,8 @@
 import pytest
 import torch
 
-from runner.check import smoke_test
-from runner.device import resolve_device
+from studio.runner.check import smoke_test
+from studio.runner.device import resolve_device
 
 
 def test_auto_returns_a_valid_device():

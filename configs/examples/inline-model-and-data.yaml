@@ -1,0 +1,23 @@
+# A model and dataset that aren't in the registry, described inline.
+# Check it:  uv run studio config check configs/examples/inline-model-and-data.yaml
+version: 1
+name: my-cams-dfine
+task: detection
+model:
+  ref: ustc-community/dfine-small-coco   # any Hugging Face id the plug-in can load
+  plugin: hf
+  license: Apache-2.0
+  lic: green                             # green | grey | yellow | red; leave out if unsure (= grey)
+dataset:
+  name: my-cams
+  path: data/my-cams
+  format: COCO JSON
+  license: Own data
+  lic: green
+compute: local
+preset: fast
+settings:
+  imgsz: 800      # small cigarettes in wide CCTV shots need more pixels
+bake_off:         # also train these briefly on 20% of the data, to compare
+  fraction: 0.2
+  models: [rtdetr18, dfines]

@@ -8,10 +8,12 @@ requires-python = ">=3.11,<3.14"
 dependencies = [
     "torch>=2.6",   # BSD-3-Clause
     "numpy>=1.26",  # BSD-3-Clause
+    "pydantic>=2.7", # MIT
+    "pyyaml>=6",     # MIT
 ]
 
 [project.scripts]
-studio-check = "runner.check:main"
+studio = "studio.cli:main"
 
 [dependency-groups]
 dev = [
@@ -23,7 +25,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["runner"]
+packages = ["studio"]
 
 # PyTorch build per platform:
 #   macOS            -> default PyPI wheel (includes Apple GPU / MPS support)
