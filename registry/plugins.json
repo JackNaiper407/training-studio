@@ -3,6 +3,7 @@
     "id": "hf",
     "name": "Hugging Face Transformers",
     "license": "Apache-2.0",
+    "impl": "studio.plugins.frameworks.hf:HuggingFace",
     "tasks": [
       "detection",
       "classification",

@@ -101,6 +101,7 @@ The JSON files in `registry/` are exported from the prototype and are the starti
              {"k":"imgsz","l":"Image size","t":"select","o":[512,640,800,960],"d":640,"tasks":["detection"]},
              {"k":"fp16","l":"Mixed precision","t":"bool","d":true,"adv":1}]}
 ```
+A plug-in entry may also have `impl`: the Python class that does the work, as `"package.module:ClassName"` (e.g. `"studio.plugins.frameworks.hf:HuggingFace"`). Entries without `impl` still show in the UI and their configs validate, but `studio train` says the plug-in can't train yet (added in Step 2).
 Setting fields: `k` key, `l` label, `t` type (`number|select|bool|text`), `d` default, `o` options, `min`/`max`/`step`, `p` preset values (`fast|balanced|accurate`), `tasks` (limit to these tasks), `adv` (advanced section). **The UI builds the settings form from this.** Python side: `class FrameworkPlugin` with `validate(config)`, `train(config, data, out, logger)`, `evaluate(...)`, `predict(...)`, `export(format)`.
 
 ### Model (`registry/models.json`)
@@ -151,10 +152,10 @@ UI stack decided: **React + TypeScript, Tailwind + shadcn/ui, ECharts (charts), 
 |---|---|
 | Training core | PyTorch, Hugging Face `transformers` + `datasets` + `accelerate` (Apache-2.0) |
 | Detection metrics | `torchmetrics` MeanAveragePrecision (needs `torchvision` + `pycocotools`) |
-| Augmentation | `albumentations` (MIT) |
+| Augmentation | `torchvision.transforms.v2` (BSD). **Not** `albumentations`: its maintained successor (AlbumentationsX) is AGPL-3.0 / commercial (decided in Step 2) |
 | Video I/O | OpenCV (Apache-2.0) |
 | LLM fine-tuning | TRL + PEFT (Apache-2.0) |
-| Tracking | MLflow (Apache-2.0) |
+| Tracking | MLflow (Apache-2.0), optional extra `tracking`; local storage is SQLite (`mlflow.db`) because MLflow 3 retired the plain `./mlruns` folder store. Every run also writes `metrics.jsonl` |
 | Hyperparameter search (later) | Optuna (MIT) |
 | Data versioning (later) | DVC (Apache-2.0) |
 | Configs | YAML + Pydantic (Hydra optional) |
@@ -175,6 +176,11 @@ UI stack decided: **React + TypeScript, Tailwind + shadcn/ui, ECharts (charts), 
 - Use `prediction_loss_only=True` and `remove_unused_columns=False` for detection training. The collate function stacks `pixel_values` and keeps `labels` as a list.
 - Roboflow COCO exports add an empty "parent" category. Build the label map only from categories that actually have annotations.
 - `torchmetrics.detection.MeanAveragePrecision` fails to import without `torchvision`.
+- The DETR-family loss (Hungarian matching) needs `scipy`; transformers doesn't install it for you.
+- RT-DETR emits 300 boxes per image; COCO mAP counts the top 100, so the scorer keeps the 100 most confident.
+- Loading a COCO-pretrained detector for our classes prints "MISMATCH … Reinit due to size mismatch" for the class heads. That's expected (`ignore_mismatched_sizes=True`).
+- Tests build a tiny random RT-DETRv2 offline (`tests/conftest.py`); it needs `decoder_layers >= 2` and `decoder_in_channels` equal to the encoder hidden size.
+- The runner (`studio train`) always trains on the machine it runs on. The config's `compute` is recorded only; sending work to another machine is the backend's job (Step 4).
 - **Kaggle:** about 30 GPU hours per week per user, plus per-session time limits, so long jobs need checkpoint + auto-resume. **Colab free tier:** remote control (SSH, remote desktop) is disallowed and such runtimes may be terminated, so Colab stays a manual "copy this notebook" path. **Hugging Face AutoTrain** is no longer maintained, so don't build on it.
 - **Dataset licenses matter as much as model licenses:** CC BY 4.0 and CC0 are OK commercially (with attribution); CC BY-NC is not.
 - Some Hub models are non-commercial (for example, entries in the registry such as VideoMAE, ConvNeXt V2 and SegFormer are marked red). **Verify every license on the model card before marking it green.** The prototype values are a starting point, not legal advice.
@@ -195,7 +201,9 @@ training-studio/
   studio/                   ← the Python package
     cli.py                  ← `studio` command (check, registry check, config check; later train/predict/export)
     core/                   ← registry models + loader, license rules, run-config schema (no heavy ML imports)
-    runner/                 ← standalone training runner; device selection
+    data/                   ← dataset readers (COCO JSON), framework-agnostic
+    eval/                   ← scoring shared by plug-ins (detection: mAP, precision, recall)
+    runner/                 ← standalone training runner (`train.py`), device selection, tracking
     plugins/
       frameworks/           ← hf/, ultralytics/, timm/, trl/, xgb/, byo/
       compute/              ← local/, kaggle/, skypilot/, k8s/, colab/
@@ -222,6 +230,7 @@ The setup must work the same on Windows, macOS and Linux, with or without a GPU 
 **Step 2: Standalone runner + HF detection plug-in.** `studio train config.yaml` runs end-to-end, porting the notebook: COCO loader, augmentations, Trainer, best-checkpoint reload, mAP evaluation on the test split, MLflow logging, saving the model and an `eval.json`.
 The runner picks the device automatically (`cuda` → `mps` → `cpu`). A tiny-dataset smoke test runs on CPU in the test suite.
 *Done when:* it trains on a small real smoking dataset and reports mAP50, on a local GPU if the machine has one, otherwise on Kaggle. The CPU smoke test passes on any machine.
+*Status (2026-12-19):* code done and tested. `studio train` / `studio data check` work, the CPU smoke tests pass, and the real `PekingU/rtdetr_v2_r18vd` checkpoint trains end-to-end on synthetic data. **Still to do:** train on a real smoking dataset (on the Mac, `mps`) once the owner has picked and downloaded one.
 
 **Step 3: Video inference + export.** `studio predict` on images/videos (boxes, smoothing, time segments as JSON) and `studio export --format onnx`, with a license check.
 *Done when:* an annotated video, a segments JSON and an ONNX model come out of a trained run.

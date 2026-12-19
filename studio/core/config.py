@@ -13,6 +13,9 @@ so it also works for models and data that aren't in the registry.
     device: auto                 # auto | cuda | mps | cpu
     preset: balanced             # fast | balanced | accurate
     settings: {batch: 4}         # overrides; everything else comes from the plug-in's defaults
+    tracking: auto               # auto | mlflow | none (a metrics.jsonl file is always written)
+
+Relative paths (data_path, output_dir) are relative to the folder `studio` is run from.
 """
 
 from __future__ import annotations
@@ -91,6 +94,7 @@ class RunConfig(_Base):
     bake_off: BakeOff | None = None
     seed: int = 42
     output_dir: str = "runs"
+    tracking: Literal["auto", "mlflow", "none"] = "auto"  # auto = MLflow when it's installed
 
 
 # --------------------------------------------------------------------------- YAML

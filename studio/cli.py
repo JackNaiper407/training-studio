@@ -3,6 +3,8 @@
     studio check                      this machine's training device + a quick PyTorch test
     studio registry check [--path D]  validate registry/*.json
     studio config check FILE          validate a run config against the registry and show the result
+    studio data check FOLDER          check a COCO dataset folder (splits, classes, missing files)
+    studio train FILE                 train + evaluate a run config on this machine
 """
 
 from __future__ import annotations
@@ -67,6 +69,60 @@ def cmd_config_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_data_check(args: argparse.Namespace) -> int:
+    from studio.data.coco import DataError, summarize
+
+    try:
+        d = summarize(args.folder)
+    except DataError as e:
+        return _print_problems(f"{args.folder} can't be used", e.problems)
+    print(f"{args.folder}: OK (COCO JSON)")
+    for name, v in d.splits.items():
+        print(f"  {name:<6}: {v['images']:>6} images, {v['boxes']:>6} boxes, {v['empty']:>5} with no boxes")
+    print("  classes: " + ", ".join(f"{k} ({v} boxes in train)" for k, v in d.classes.items()))
+    if d.dropped_categories:
+        print(f"  ignored: {d.dropped_categories} (categories with no boxes, e.g. Roboflow's parent category)")
+    for w in d.warnings:
+        print(f"  ! {w}")
+    return 0
+
+
+def cmd_train(args: argparse.Namespace) -> int:
+    from studio.data.coco import DataError
+    from studio.plugins.frameworks import PluginNotAvailable
+    from studio.runner.train import train
+
+    try:
+        reg = load_registry(args.registry)
+        result = train(args.file, reg)
+    except RegistryError as e:
+        return _print_problems("Registry is invalid", e.problems)
+    except (ConfigError, DataError) as e:
+        return _print_problems(f"{args.file} can't be trained", e.problems)
+    except (PluginNotAvailable, RuntimeError) as e:
+        return _print_problems(f"{args.file} can't be trained", [str(e)])
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        return 130
+
+    if result.status != "finished":
+        print(f"\nRun failed: {result.error}\nDetails: {result.run_dir / 'run.json'}", file=sys.stderr)
+        return 1
+    e = result.eval or {}
+    print(f"\nDone. Scores on the {e.get('split')} split ({e.get('images')} images):")
+    for k, v in e.get("metrics", {}).items():
+        print(f"  {k:<9}: {'n/a' if v is None else f'{v:.3f}'}")
+    for name, m in e.get("per_class", {}).items():
+        print(f"  - {name:<16} P {_fmt(m['Precision'])}  R {_fmt(m['Recall'])}  mAP50-95 {_fmt(m['mAP50-95'])}"
+              f"  ({m['boxes']} boxes)")
+    print(f"Saved to: {result.run_dir}")
+    return 0
+
+
+def _fmt(v) -> str:
+    return " n/a" if v is None else f"{v:.2f}"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="studio", description="Training Studio command line")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -83,6 +139,16 @@ def build_parser() -> argparse.ArgumentParser:
     cc.add_argument("file", help="path to a run config (YAML)")
     cc.add_argument("--registry", help="registry folder (default: the repo's registry/)")
     cc.set_defaults(func=cmd_config_check)
+
+    data = sub.add_parser("data", help="dataset commands").add_subparsers(dest="action", required=True)
+    dc = data.add_parser("check", help="check a COCO JSON dataset folder (train/ valid/ test/)")
+    dc.add_argument("folder", help="dataset folder")
+    dc.set_defaults(func=cmd_data_check)
+
+    tr = sub.add_parser("train", help="train and evaluate a run config on this machine")
+    tr.add_argument("file", help="path to a run config (YAML)")
+    tr.add_argument("--registry", help="registry folder (default: the repo's registry/)")
+    tr.set_defaults(func=cmd_train)
     return parser
 
 

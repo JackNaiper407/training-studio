@@ -135,6 +135,9 @@ class FrameworkPlugin(_Entry):
     license: str = Field(min_length=1)
     tasks: list[str] = Field(min_length=1)
     settings: list[Setting] = Field(default_factory=list)
+    # Python class that does the work, as "package.module:ClassName". None = not implemented yet;
+    # the plug-in still shows in the UI and its configs validate, but `studio train` says so.
+    impl: str | None = Field(default=None, pattern=r"^[A-Za-z_][\w.]*:[A-Za-z_]\w*$")
 
     @model_validator(mode="after")
     def _settings_fit_tasks(self) -> FrameworkPlugin:
