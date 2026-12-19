@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Model training studio</title>
+<meta name="claude:search" content="A clickable prototype of a desktop and web app for training and evaluating machine-learning models. You pick a project, dataset, task, model and compute backend, start training runs, watch progress, evaluate, compare runs, try models and export them, with license badges throughout. Everything is driven by a plug-in registry that you can extend live. It looks like an ML platform or MLOps studio with a dark sidebar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--panel:light-dark(#ffffff,#13242e);--ink:light-dark(#13242e,#e6eef1);--mute:light-dark(#4f6470,#9db1ba);--line:light-dark(#dfe3d6,#26404d);--side:#13242e;--sideInk:#d8e6ec;--sea:light-dark(#bfe3ee,#1d4554);--seaInk:light-dark(#0e4a5e,#bfe3ee);--acc:#d6127e;--accInk:#fff;--brown:light-dark(#a8551b,#e39a62);--ok:light-dark(#1d6b3a,#7fd39c);--okBg:light-dark(#dcf1e2,#163a26);--warnBg:light-dark(#fbe9d8,#3d2a17);--bad:light-dark(#b3123d,#ff8fae);--badBg:light-dark(#fbe0e6,#41172a);--unkBg:light-dark(#e9ecef,#26343c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.1;font-weight:800}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100%}
+.side{background:var(--side);color:var(--sideInk);padding:18px 12px;display:flex;flex-direction:column;gap:4px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;padding:0 8px 16px;color:#fff}
+.brand i{color:#ff5fae;font-size:24px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:10px;padding:10px;border-radius:8px;color:var(--sideInk);text-decoration:none;min-height:44px}
+.nav a:hover{background:#1f3744}
+.nav a.on{background:#bfe3ee;color:#13242e;font-weight:600}
+.nav hr{border:0;border-top:1px solid #2c4654;margin:8px 4px;width:calc(100% - 8px)}
+.sidefoot{margin-top:auto;font-size:13px;color:#9db1ba;padding:12px 8px 0}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px max(2.5vw,16px);border-bottom:1px solid var(--line);background:var(--panel)}
+.top .grow{flex:1}
+main{padding:22px max(2.5vw,16px) 48px;max-width:1240px}
+@media(max-width:760px){.app{grid-template-columns:1fr}.side{flex-direction:row;align-items:center;overflow-x:auto;padding:8px}.brand{padding:0 8px}.nav{flex-direction:row}.nav a{white-space:nowrap;flex:none}.brand{flex:none}.nav{flex:none}.nav hr,.sidefoot{display:none}}
+</style>
+<div class="app">
+<aside class="side">
+  <div class="brand"><i class="ti ti-topology-star-3" aria-hidden="true"></i>Training studio</div>
+  <nav class="nav" id="nav" aria-label="Sections"></nav>
+  <div class="sidefoot">Prototype · sample data<br>Every option here comes from the plug-in registry.</div>
+</aside>
+<div>
+<style>
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--mute)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--ok);display:inline-block}
+select,input[type=text],input[type=number],textarea{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-height:44px;font-size:16px;width:100%}
+textarea{min-height:140px;font-family:ui-monospace,Menlo,monospace;font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-weight:600;text-decoration:none}
+.btn:hover{border-color:var(--mute)}
+.btn.pri{background:var(--acc);color:var(--accInk);border-color:var(--acc)}
+.btn.sm{min-height:36px;padding:4px 12px;font-size:14px}
+.lbl{display:block;font-size:14px;color:var(--mute);margin-bottom:5px}
+</style>
+<header class="top">
+  <label class="lbl" for="projSel" style="margin:0">Project</label>
+  <div style="width:min(260px,100%)"><select id="projSel"></select></div>
+  <button class="btn sm" data-act="newProject"><i class="ti ti-plus" aria-hidden="true"></i>New project</button>
+  <span class="grow"></span>
+  <span class="pill" id="computeStatus"></span>
+</header>
+<style>
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:18px}
+.head h1{font-size:clamp(28px,4vw,40px)}
+.head p{margin:6px 0 0;color:var(--mute);max-width:65ch}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.stat{background:var(--sea);color:var(--seaInk);border-radius:10px;padding:14px}
+.stat b{display:block;font-size:30px;line-height:1.1;font-weight:800}
+.stat span{font-size:14px}
+.b{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;white-space:nowrap}
+.b.ok{background:var(--okBg);color:var(--ok)}.b.warn{background:var(--warnBg);color:var(--brown)}.b.bad{background:var(--badBg);color:var(--bad)}.b.unk{background:var(--unkBg);color:var(--mute)}.b.info{background:var(--sea);color:var(--seaInk)}
+.note{border-radius:10px;padding:12px 14px;font-size:15px;display:flex;gap:10px;align-items:flex-start}
+.note.warn{background:var(--warnBg);color:var(--brown)}.note.bad{background:var(--badBg);color:var(--bad)}.note.info{background:var(--sea);color:var(--seaInk)}.note.ok{background:var(--okBg);color:var(--ok)}
+.note i{font-size:20px;margin-top:1px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)}
+.seg button{border:0;background:none;padding:8px 16px;min-height:44px}
+.seg button.on{background:var(--ink);color:var(--bg);font-weight:600}
+table{width:100%;border-collapse:collapse}
+th{font-weight:600;text-align:left;color:var(--mute);font-size:14px;padding:8px}
+td{padding:10px 8px;border-top:1px solid var(--line);vertical-align:middle}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--acc)}
+.bar.sea>i{background:var(--seaInk)}
+.small{font-size:14px;color:var(--mute)}
+.sample{font-size:13px;color:var(--mute);margin-top:8px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px}
+.chk input{width:20px;height:20px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tabs button{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:6px 14px;min-height:40px}
+.tabs button.on{background:var(--sea);color:var(--seaInk);border-color:transparent;font-weight:600}
+.modelrow{cursor:pointer}
+.modelrow:hover td{background:color-mix(in srgb,var(--sea) 35%,transparent)}
+.modelrow.sel td{background:color-mix(in srgb,var(--sea) 70%,transparent)}
+.empty{padding:28px;text-align:center;color:var(--mute)}
+.modal{position:fixed;inset:0;background:rgba(10,20,26,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal .card{width:min(640px,100%);max-height:90vh;overflow:auto}
+.cm{display:grid;gap:3px}
+.cm div{padding:10px 4px;text-align:center;font-size:14px;border-radius:4px}
+.thumb{border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--panel)}
+.thumb svg{display:block;width:100%;height:auto}
+.thumb p{margin:0;padding:8px 10px;font-size:14px}
+.tl{position:relative;height:28px;background:var(--line);border-radius:6px}
+.tl i{position:absolute;top:0;bottom:0;background:var(--acc);border-radius:4px}
+</style>
+<main id="main" aria-live="polite"></main>
+</div>
+</div>
+<div id="modalRoot"></div>
+
+<script>
+{
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const SEV={green:0,grey:1,yellow:2,red:3};
+const LICCLS={green:'ok',grey:'unk',yellow:'warn',red:'bad'};
+const LICTXT={green:'Commercial-safe',grey:'License unknown',yellow:'Copyleft or custom terms',red:'Non-commercial'};
+const VIEWS=[['data','Data','ti-database'],['train','Train','ti-player-play'],['runs','Runs','ti-list-details'],['evaluate','Evaluate','ti-chart-bar'],['compare','Compare','ti-arrows-diff'],['try','Try it','ti-photo-search'],['export','Export','ti-package-export'],['-'],['compute','Compute','ti-server-2'],['registry','Plug-in registry','ti-puzzle']];
+
+/* ---------- Registry: everything the UI offers comes from here ---------- */
+const PRE=(f,b,a)=>({fast:f,balanced:b,accurate:a});
+const seed={
+tasks:[
+ {id:'detection',name:'Object detection',formats:['COCO JSON','YOLO txt','Pascal VOC'],metrics:['mAP50','mAP50-95','Precision','Recall'],kind:'vision'},
+ {id:'classification',name:'Image classification',formats:['Folder per class','CSV + images'],metrics:['Accuracy','F1 (macro)','Precision','Recall'],kind:'vision'},
+ {id:'segmentation',name:'Segmentation',formats:['COCO masks','PNG masks'],metrics:['mIoU','Dice','Pixel accuracy'],kind:'vision'},
+ {id:'video',name:'Video action recognition',formats:['Clips + CSV labels','Kinetics-style folders'],metrics:['Top-1 accuracy','Top-5 accuracy','F1 (macro)'],kind:'video'},
+ {id:'text',name:'Text classification',formats:['CSV (text,label)','JSONL'],metrics:['Accuracy','F1 (macro)','Precision','Recall'],kind:'text'},
+ {id:'llm',name:'LLM fine-tuning',formats:['Chat JSONL','Instruction JSONL'],metrics:['Eval loss','Perplexity','Win rate vs base'],kind:'llm'},
+ {id:'tabular',name:'Tabular prediction',formats:['CSV','Parquet'],metrics:['Accuracy','ROC AUC','F1'],kind:'tabular'},
+ {id:'custom',name:'Custom (your own code)',formats:['Any'],metrics:['Reported by your script'],kind:'custom'}
+],
+plugins:[
+ {id:'hf',name:'Hugging Face Transformers',license:'Apache-2.0',tasks:['detection','classification','segmentation','video','text'],settings:[
+  {k:'epochs',l:'Epochs',t:'number',d:40,min:1,max:500,p:PRE(15,40,80)},
+  {k:'batch',l:'Batch size',t:'number',d:8,min:1,max:256},
+  {k:'lr',l:'Learning rate',t:'number',d:0.00005,step:0.00001},
+  {k:'imgsz',l:'Image size',t:'select',o:[512,640,800,960],d:640,p:PRE(512,640,800),tasks:['detection','classification','segmentation']},
+  {k:'frames',l:'Frames per clip',t:'select',o:[8,16,32],d:16,p:PRE(8,16,32),tasks:['video']},
+  {k:'maxlen',l:'Max text length',t:'select',o:[128,256,512,1024],d:256,tasks:['text']},
+  {k:'aug',l:'Augmentation',t:'select',o:['none','light','standard','heavy'],d:'standard',tasks:['detection','classification','segmentation','video']},
+  {k:'wd',l:'Weight decay',t:'number',d:0.0001,step:0.0001,adv:1},
+  {k:'warmup',l:'Warm-up steps',t:'number',d:300,min:0,adv:1},
+  {k:'fp16',l:'Mixed precision (fp16)',t:'bool',d:true,adv:1},
+  {k:'freeze',l:'Freeze backbone',t:'bool',d:false,adv:1},
+  {k:'patience',l:'Early-stopping patience',t:'number',d:10,min:0,adv:1}]},
+ {id:'ultra',name:'Ultralytics',license:'AGPL-3.0',tasks:['detection','segmentation','classification'],settings:[
+  {k:'epochs',l:'Epochs',t:'number',d:100,min:1,max:1000,p:PRE(30,100,200)},
+  {k:'batch',l:'Batch size',t:'number',d:16,min:1,max:256},
+  {k:'imgsz',l:'Image size',t:'select',o:[512,640,800,960,1280],d:640,p:PRE(512,640,960)},
+  {k:'lr',l:'Initial learning rate',t:'number',d:0.01,step:0.001},
+  {k:'mosaic',l:'Mosaic augmentation',t:'bool',d:true},
+  {k:'optimizer',l:'Optimizer',t:'select',o:['auto','SGD','AdamW'],d:'auto',adv:1},
+  {k:'closeMosaic',l:'Turn off mosaic for last N epochs',t:'number',d:10,adv:1},
+  {k:'patience',l:'Early-stopping patience',t:'number',d:50,adv:1}]},
+ {id:'mmdet',name:'MMDetection',license:'Apache-2.0',tasks:['detection'],settings:[
+  {k:'epochs',l:'Epochs',t:'number',d:50,min:1,p:PRE(20,50,100)},
+  {k:'batch',l:'Batch size',t:'number',d:8},
+  {k:'lr',l:'Learning rate',t:'number',d:0.001,step:0.0001},
+  {k:'imgsz',l:'Image size',t:'select',o:[512,640,800],d:640,p:PRE(512,640,800)},
+  {k:'schedule',l:'LR schedule',t:'select',o:['step','cosine'],d:'cosine',adv:1}]},
+ {id:'timm',name:'timm (PyTorch Image Models)',license:'Apache-2.0',tasks:['classification'],settings:[
+  {k:'epochs',l:'Epochs',t:'number',d:30,p:PRE(10,30,90)},
+  {k:'batch',l:'Batch size',t:'number',d:64},
+  {k:'lr',l:'Learning rate',t:'number',d:0.0005,step:0.0001},
+  {k:'imgsz',l:'Image size',t:'select',o:[224,288,384],d:224,p:PRE(224,224,384)},
+  {k:'mixup',l:'Mixup / CutMix',t:'bool',d:true},
+  {k:'smoothing',l:'Label smoothing',t:'number',d:0.1,step:0.05,adv:1},
+  {k:'ema',l:'Model EMA',t:'bool',d:true,adv:1}]},
+ {id:'ptv',name:'PyTorchVideo',license:'Apache-2.0',tasks:['video'],settings:[
+  {k:'epochs',l:'Epochs',t:'number',d:30,p:PRE(10,30,60)},
+  {k:'batch',l:'Batch size',t:'number',d:8},
+  {k:'frames',l:'Frames per clip',t:'select',o:[8,16,32],d:16,p:PRE(8,16,32)},
+  {k:'stride',l:'Frame stride',t:'number',d:4},
+  {k:'lr',l:'Learning rate',t:'number',d:0.001,step:0.0001,adv:1}]},
+ {id:'trl',name:'TRL + PEFT (LLM fine-tuning)',license:'Apache-2.0',tasks:['llm'],settings:[
+  {k:'method',l:'Method',t:'select',o:['LoRA','QLoRA','Full fine-tune'],d:'LoRA'},
+  {k:'epochs',l:'Epochs',t:'number',d:3,min:1,max:20,p:PRE(1,3,5)},
+  {k:'lr',l:'Learning rate',t:'number',d:0.0002,step:0.00001},
+  {k:'maxlen',l:'Max sequence length',t:'select',o:[1024,2048,4096,8192],d:2048},
+  {k:'loraR',l:'LoRA rank',t:'select',o:[8,16,32,64],d:16,p:PRE(8,16,64)},
+  {k:'batch',l:'Batch size',t:'number',d:4,adv:1},
+  {k:'gc',l:'Gradient checkpointing',t:'bool',d:true,adv:1},
+  {k:'packing',l:'Sequence packing',t:'bool',d:true,adv:1}]},
+ {id:'xgb',name:'XGBoost / LightGBM',license:'Apache-2.0 / MIT',tasks:['tabular'],settings:[
+  {k:'trees',l:'Number of trees',t:'number',d:500,p:PRE(200,500,2000)},
+  {k:'depth',l:'Max depth',t:'number',d:6},
+  {k:'lr',l:'Learning rate',t:'number',d:0.05,step:0.01},
+  {k:'subsample',l:'Row subsample',t:'number',d:0.8,step:0.05,adv:1}]},
+ {id:'byo',name:'Bring your own code',license:'Yours',tasks:['custom','detection','classification','segmentation','video','text','llm','tabular'],settings:[
+  {k:'image',l:'Docker image',t:'text',d:'python:3.12-slim'},
+  {k:'entry',l:'Command',t:'text',d:'python train.py --data $DATA_DIR --out $OUTPUT_DIR'},
+  {k:'epochs',l:'Epochs (passed as $EPOCHS)',t:'number',d:20,p:PRE(5,20,50)},
+  {k:'gpus',l:'GPUs',t:'number',d:1,min:0,max:8},
+  {k:'env',l:'Extra environment variables',t:'text',d:'',adv:1}]}
+],
+models:[
+ {id:'rtdetr18',name:'RT-DETRv2 r18',ref:'PekingU/rtdetr_v2_r18vd',task:'detection',plugin:'hf',source:'Recommended',lic:'green',license:'Apache-2.0',params:20,vram:9,speed:4,acc:.80,pre:'COCO'},
+ {id:'dfines',name:'D-FINE small',ref:'ustc-community/dfine-small-coco',task:'detection',plugin:'hf',source:'Recommended',lic:'green',license:'Apache-2.0',params:10,vram:7,speed:4,acc:.83,pre:'COCO'},
+ {id:'dfinem',name:'D-FINE medium',ref:'ustc-community/dfine-medium-coco',task:'detection',plugin:'hf',source:'Hugging Face Hub',lic:'green',license:'Apache-2.0',params:19,vram:10,speed:3,acc:.85,pre:'COCO'},
+ {id:'rtdetr50',name:'RT-DETRv2 r50',ref:'PekingU/rtdetr_v2_r50vd',task:'detection',plugin:'hf',source:'Hugging Face Hub',lic:'green',license:'Apache-2.0',params:43,vram:14,speed:3,acc:.84,pre:'COCO'},
+ {id:'yolo26s',name:'YOLO26 s',ref:'yolo26s.pt',task:'detection',plugin:'ultra',source:'Framework catalogs',lic:'yellow',license:'AGPL-3.0',params:10,vram:6,speed:5,acc:.81,pre:'COCO'},
+ {id:'yolox',name:'YOLOX-S',ref:'mmdet::yolox_s',task:'detection',plugin:'mmdet',source:'Framework catalogs',lic:'green',license:'Apache-2.0',params:9,vram:6,speed:5,acc:.76,pre:'COCO'},
+ {id:'vit',name:'ViT base',ref:'google/vit-base-patch16-224',task:'classification',plugin:'hf',source:'Recommended',lic:'green',license:'Apache-2.0',params:86,vram:10,speed:3,acc:.88,pre:'ImageNet-21k'},
+ {id:'dino',name:'DINOv2 small',ref:'facebook/dinov2-small',task:'classification',plugin:'hf',source:'Hugging Face Hub',lic:'green',license:'Apache-2.0',params:22,vram:6,speed:4,acc:.87,pre:'LVD-142M'},
+ {id:'effb0',name:'EfficientNet-B0',ref:'timm/efficientnet_b0',task:'classification',plugin:'timm',source:'Framework catalogs',lic:'green',license:'Apache-2.0',params:5,vram:4,speed:5,acc:.83,pre:'ImageNet-1k'},
+ {id:'convnext2',name:'ConvNeXt V2 tiny',ref:'facebook/convnextv2-tiny-22k-224',task:'classification',plugin:'hf',source:'Hugging Face Hub',lic:'red',license:'CC BY-NC 4.0',params:28,vram:8,speed:4,acc:.89,pre:'ImageNet-22k'},
+ {id:'segformer',name:'SegFormer b0',ref:'nvidia/segformer-b0-finetuned-ade-512-512',task:'segmentation',plugin:'hf',source:'Hugging Face Hub',lic:'red',license:'NVIDIA non-commercial',params:4,vram:6,speed:5,acc:.72,pre:'ADE20K'},
+ {id:'yolo26seg',name:'YOLO26 s-seg',ref:'yolo26s-seg.pt',task:'segmentation',plugin:'ultra',source:'Recommended',lic:'yellow',license:'AGPL-3.0',params:11,vram:7,speed:5,acc:.74,pre:'COCO'},
+ {id:'x3d',name:'X3D-S',ref:'pytorchvideo/x3d_s',task:'video',plugin:'ptv',source:'Recommended',lic:'green',license:'Apache-2.0',params:4,vram:8,speed:4,acc:.78,pre:'Kinetics-400'},
+ {id:'videomae',name:'VideoMAE base',ref:'MCG-NJU/videomae-base',task:'video',plugin:'hf',source:'Hugging Face Hub',lic:'red',license:'CC BY-NC 4.0',params:87,vram:20,speed:2,acc:.84,pre:'Kinetics-400'},
+ {id:'modernbert',name:'ModernBERT base',ref:'answerdotai/ModernBERT-base',task:'text',plugin:'hf',source:'Recommended',lic:'green',license:'Apache-2.0',params:149,vram:8,speed:4,acc:.91,pre:'Web text + code'},
+ {id:'distil',name:'DistilBERT base',ref:'distilbert-base-uncased',task:'text',plugin:'hf',source:'Hugging Face Hub',lic:'green',license:'Apache-2.0',params:66,vram:4,speed:5,acc:.88,pre:'BookCorpus + Wikipedia'},
+ {id:'qwen7',name:'Qwen2.5 7B Instruct',ref:'Qwen/Qwen2.5-7B-Instruct',task:'llm',plugin:'trl',source:'Recommended',lic:'green',license:'Apache-2.0',params:7600,vram:18,speed:2,acc:.82,pre:'General chat'},
+ {id:'mistral7',name:'Mistral 7B Instruct v0.3',ref:'mistralai/Mistral-7B-Instruct-v0.3',task:'llm',plugin:'trl',source:'Hugging Face Hub',lic:'green',license:'Apache-2.0',params:7300,vram:17,speed:2,acc:.79,pre:'General chat'},
+ {id:'llama8',name:'Llama 3.1 8B Instruct',ref:'meta-llama/Llama-3.1-8B-Instruct',task:'llm',plugin:'trl',source:'Hugging Face Hub',lic:'yellow',license:'Llama 3.1 Community License',params:8000,vram:19,speed:2,acc:.83,pre:'General chat'},
+ {id:'gemma4',name:'Gemma 3 4B it',ref:'google/gemma-3-4b-it',task:'llm',plugin:'trl',source:'Hugging Face Hub',lic:'yellow',license:'Gemma terms of use',params:4300,vram:11,speed:3,acc:.77,pre:'General chat'},
+ {id:'xgb',name:'XGBoost',ref:'xgboost',task:'tabular',plugin:'xgb',source:'Recommended',lic:'green',license:'Apache-2.0',params:1,vram:0,speed:5,acc:.86,pre:'None (trained from scratch)'},
+ {id:'lgbm',name:'LightGBM',ref:'lightgbm',task:'tabular',plugin:'xgb',source:'Framework catalogs',lic:'green',license:'MIT',params:1,vram:0,speed:5,acc:.85,pre:'None (trained from scratch)'},
+ {id:'smoke1',name:'smoking-detector (run 13)',ref:'runs/13/best',task:'detection',plugin:'hf',source:'My models',lic:'green',license:'Apache-2.0 (inherited)',params:10,vram:7,speed:4,acc:.86,pre:'Your smoking dataset'},
+ {id:'script',name:'Your training script',ref:'train.py',task:'custom',plugin:'byo',source:'Recommended',lic:'grey',license:'Yours to declare',params:0,vram:8,speed:3,acc:.8,pre:'Whatever your code loads'}
+],
+adapters:[
+ {id:'ssh',name:'Own GPU machine (worker agent)',auto:true,fields:[{k:'host',l:'Machine name or address',t:'text',d:'gpu-box-2.local'},{k:'gpu',l:'GPU',t:'select',o:['RTX 4090 24GB','RTX 3090 24GB','RTX 4070 12GB','A6000 48GB'],d:'RTX 3090 24GB'}]},
+ {id:'sky',name:'Cloud via SkyPilot',auto:true,fields:[{k:'cloud',l:'Cloud',t:'select',o:['Cheapest available','AWS','GCP','Azure','RunPod','Lambda'],d:'Cheapest available'},{k:'gpu',l:'GPU',t:'select',o:['L4 24GB','A10G 24GB','A100 80GB','H100 80GB'],d:'A100 80GB'},{k:'spot',l:'Use spot instances (cheaper, can be interrupted)',t:'bool',d:true},{k:'budget',l:'Budget limit per run (USD)',t:'number',d:50}]},
+ {id:'k8s',name:'Kubernetes cluster',auto:true,fields:[{k:'context',l:'Cluster context',t:'text',d:'company-gpu'},{k:'gpu',l:'GPU type',t:'select',o:['A100 80GB','L4 24GB','T4 16GB'],d:'L4 24GB'}]},
+ {id:'kaggle',name:'Kaggle notebooks',auto:true,fields:[{k:'acc',l:'Accelerator',t:'select',o:['T4 16GB','P100 16GB'],d:'T4 16GB'}]},
+ {id:'colab',name:'Google Colab (manual)',auto:false,fields:[{k:'gpu',l:'Expected GPU',t:'select',o:['T4 15GB','L4 22GB','A100 40GB'],d:'T4 15GB'}]}
+],
+gpus:{'RTX 4090 24GB':[24,1,0],'RTX 3090 24GB':[24,.75,0],'RTX 4070 12GB':[12,.6,0],'A6000 48GB':[48,.9,0],'L4 24GB':[24,.6,.8],'A10G 24GB':[24,.7,1.1],'A100 80GB':[80,2.4,1.9],'H100 80GB':[80,3.4,2.9],'T4 16GB':[16,.35,0],'P100 16GB':[16,.3,0],'T4 15GB':[15,.35,0],'L4 22GB':[22,.6,0],'A100 40GB':[40,2.2,0]},
+compute:[
+ {id:'local',name:'Workstation',adapter:'ssh',gpu:'RTX 4090 24GB',vram:24,speed:1,cost:0,note:'Idle'},
+ {id:'kaggle',name:'Kaggle',adapter:'kaggle',gpu:'T4 16GB',vram:16,speed:.35,cost:0,note:'21 h of 30 h GPU left this week'},
+ {id:'a100',name:'Cloud A100',adapter:'sky',gpu:'A100 80GB',vram:80,speed:2.4,cost:1.9,note:'Cheapest available cloud · spot'},
+ {id:'h100',name:'Cloud H100',adapter:'sky',gpu:'H100 80GB',vram:80,speed:3.4,cost:2.9,note:'On demand'},
+ {id:'colab',name:'Colab notebook',adapter:'colab',gpu:'T4 15GB',vram:15,speed:.35,cost:0,note:'Opens a ready notebook; you run it',manual:true}
+],
+datasets:[
+ {id:'smoking',name:'smoking-v3',task:'detection',format:'COCO JSON',size:2140,classes:{cigarette:1320,smoking:1610},split:[70,20,10],license:'CC BY 4.0',lic:'green',source:'Roboflow Universe + own frames'},
+ {id:'cctv',name:'factory-cctv-frames',task:'detection',format:'COCO JSON',size:640,classes:{cigarette:210,smoking:180,vape:38},split:[70,20,10],license:'Own data',lic:'green',source:'Your cameras'},
+ {id:'smokeres',name:'smoking-research-set',task:'detection',format:'YOLO txt',size:5200,classes:{cigarette:4100,smoking:3900},split:[80,10,10],license:'CC BY-NC 4.0',lic:'red',source:'Academic download'},
+ {id:'tickets',name:'support-tickets-2026',task:'text',format:'CSV (text,label)',size:18400,classes:{billing:5200,bug:6100,'feature request':3900,account:3200},split:[80,10,10],license:'Own data',lic:'green',source:'Helpdesk export'},
+ {id:'chat',name:'support-chat-pairs',task:'llm',format:'Chat JSONL',size:6000,classes:{conversations:6000},split:[90,10,0],license:'Own data',lic:'green',source:'Reviewed transcripts'}
+],
+projects:[
+ {id:'p1',name:'Smoking detection',task:'detection',dataset:'smoking'},
+ {id:'p2',name:'Ticket routing',task:'text',dataset:'tickets'},
+ {id:'p3',name:'Support assistant',task:'llm',dataset:'chat'}
+]};
+
+/* ---------- State ---------- */
+const mkRun=(id,project,model,dataset,compute,metric,status='done',progress=100,ago=1)=>({id,project,model,dataset,compute,status,progress,loss:Array.from({length:24},(_,i)=>+(2.4*Math.exp(-i/7)+.35+((id*7+i*3)%5)/40).toFixed(3)),metric,settings:null,created:'Dec '+(18-ago),bake:false});
+const R=seed;
+let S={reg:R,runs:[mkRun(12,'p1','rtdetr18','smoking','local',.81,'done',100,4),mkRun(13,'p1','dfines','smoking','kaggle',.86,'done',100,3),mkRun(14,'p1','yolo26s','smoking','local',.83,'done',100,2),mkRun(15,'p1','rtdetr50','smoking','a100',null,'running',58,0),mkRun(21,'p2','modernbert','tickets','local',.91,'done',100,5)],nextRun:22,
+ ui:{view:'train',project:'p1',train:null,picker:{tab:'Recommended',q:'',lic:'any',fit:true,sort:'acc',open:false,wiz:null},evalRun:null,cmp:[],exp:{run:null,fmt:null,ok:false},tryRun:null,dataSel:null,regKind:'model',regText:'',regMsg:'',addAdapter:'sky'}};
+
+const reg=()=>S.reg;
+const proj=()=>reg().projects.find(p=>p.id===S.ui.project)||reg().projects[0];
+const task=id=>reg().tasks.find(t=>t.id===id);
+const mdl=id=>reg().models.find(m=>m.id===id);
+const plug=id=>reg().plugins.find(p=>p.id===id);
+const comp=id=>reg().compute.find(c=>c.id===id);
+const dset=id=>reg().datasets.find(d=>d.id===id);
+const badge=(cls,txt)=>`<span class="b ${LICCLS[cls]||cls}">${esc(txt)}</span>`;
+const licB=o=>badge(o.lic,o.license);
+const worst=(...c)=>c.reduce((a,b)=>SEV[b]>SEV[a]?b:a,'green');
+const fmtH=h=>h<1?Math.max(1,Math.round(h*60))+' min':h<48?h.toFixed(1)+' h':(h/24).toFixed(1)+' days';
+const pct=v=>v==null?'–':(v*100).toFixed(1)+'%';
+
+function fieldsFor(pl,tk){return (pl?.settings||[]).filter(f=>!f.tasks||f.tasks.includes(tk));}
+function defaults(pl,tk,preset){const o={};for(const f of fieldsFor(pl,tk))o[f.k]=f.p?f.p[preset]:f.d;return o;}
+function freshTrain(){
+ const p=proj(),tk=p.task;
+ const ms=reg().models.filter(m=>m.task===tk);
+ const m=ms.find(x=>x.source==='Recommended')||ms[0];
+ const pl=plug(m?.plugin||'byo');
+ return {task:tk,dataset:p.dataset,model:m?.id,bake:[],compute:'local',preset:'balanced',settings:defaults(pl,tk,'balanced'),adv:false,msg:''};
+}
+function T(){if(!S.ui.train||S.ui.train._p!==S.ui.project){S.ui.train={...freshTrain(),_p:S.ui.project};}return S.ui.train;}
+
+function estimate(m,d,c,set){
+ if(!m||!c)return null;
+ const tk=task(m.task)||{};
+ const size=d?.size||1000;
+ let vram=m.vram,hours;
+ const ep=+(set.epochs||set.trees||10);
+ if(tk.kind==='llm'){
+  const meth=set.method||'LoRA';
+  vram=meth==='Full fine-tune'?Math.round(m.params/1000*16):meth==='QLoRA'?Math.round(m.vram*.55):m.vram;
+  vram=Math.round(vram*((+set.maxlen||2048)/2048)**.5);
+  hours=size*ep*m.params*7.6e-7*(meth==='Full fine-tune'?1:.12)/c.speed;
+ }else if(tk.kind==='tabular'){hours=size*(+set.trees||500)*2e-8+.02;vram=0;}
+ else{
+  const db=+(plug(m.plugin)?.settings.find(f=>f.k==='batch')?.d||8);
+  const b=+(set.batch||db);
+  const sz=+(set.imgsz||0);
+  vram=Math.round(m.vram*(.4+.6*b/db)*(sz?(sz/640)**2:1)*(tk.kind==='video'?(+(set.frames||16)/16):1));
+  hours=size*ep*Math.max(m.params,3)*7.6e-7*(sz?(sz/640)**2:1)*(tk.kind==='video'?3:1)*(tk.kind==='text'?.15:1)/c.speed;
+ }
+ if(tk.kind==='custom')hours=null;
+ return {hours,vram,fits:vram<=c.vram,cost:hours==null?null:hours*c.cost};
+}
+
+/* ---------- Rendering helpers ---------- */
+function fieldHTML(f,val,idp){
+ const id=idp+f.k;
+ if(f.t==='bool')return `<label class="chk" for="${id}"><input type="checkbox" id="${id}" data-set="${esc(f.k)}" ${val?'checked':''}>${esc(f.l)}</label>`;
+ if(f.t==='select')return `<div><label class="lbl" for="${id}">${esc(f.l)}</label><select id="${id}" data-set="${esc(f.k)}">${f.o.map(o=>`<option ${String(o)===String(val)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
+ return `<div><label class="lbl" for="${id}">${esc(f.l)}</label><input id="${id}" data-set="${esc(f.k)}" type="${f.t==='number'?'number':'text'}" ${f.step?`step="${f.step}"`:f.t==='number'?'step="any"':''} ${f.min!=null?`min="${f.min}"`:''} ${f.max!=null?`max="${f.max}"`:''} value="${esc(val)}"></div>`;
+}
+function spark(arr,w=120,h=30){
+ if(!arr.length)return '';
+ const mx=Math.max(...arr),mn=Math.min(...arr);
+ const pts=arr.map((v,i)=>`${(i/(Math.max(arr.length-1,1))*w).toFixed(1)},${(h-2-(v-mn)/(mx-mn||1)*(h-4)).toFixed(1)}`).join(' ');
+ return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-label="Loss curve"><polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2"/></svg>`;
+}
+const runName=r=>`Run ${r.id}`;
+const projRuns=()=>S.runs.filter(r=>r.project===S.ui.project);
+const runLic=r=>worst(mdl(r.model)?.lic||'grey',dset(r.dataset)?.lic||'grey');
+function head(t,p,right=''){return `<div class="head"><div><h1>${esc(t)}</h1>${p?`<p>${p}</p>`:''}</div>${right}</div>`;}
+
+/* ---------- Views ---------- */
+const V={};
+
+V.train=()=>{
+ const t=T(),p=proj(),tk=task(t.task);
+ const m=mdl(t.model),pl=plug(m?.plugin),c=comp(t.compute),d=dset(t.dataset);
+ const dsOk=reg().datasets.filter(x=>x.task===t.task||t.task==='custom');
+ const est=estimate(m,d,c,t.settings);
+ const lic=worst(m?.lic||'grey',d?.lic||'grey');
+ const fs=fieldsFor(pl,t.task);
+ const basic=fs.filter(f=>!f.adv),adv=fs.filter(f=>f.adv);
+ const bake=t.bake.filter(id=>id!==t.model);
+ const warns=[];
+ if(est&&!est.fits)warns.push(['bad','ti-alert-triangle',`Needs about ${est.vram} GB of GPU memory, but ${esc(c.name)} has ${c.vram} GB. Lower the batch size or image size${tk.kind==='llm'?', switch to QLoRA':''}, or pick a bigger GPU.`]);
+ if(lic!=='green')warns.push([lic==='red'?'bad':'warn','ti-license',`This run will be marked "${LICTXT[lic]}" because ${m&&m.lic!=='green'?`the model is ${esc(m.license)}`:''}${m&&m.lic!=='green'&&d&&d.lic!=='green'?' and ':''}${d&&d.lic!=='green'?`the dataset is ${esc(d.license)}`:''}. You can still train it; exports will show a warning.`]);
+ if(c?.manual)warns.push(['info','ti-notebook','Colab is run by hand: Start will give you a ready notebook to open and run in Colab.']);
+ return head('New training run',`${esc(p.name)} · the task, models, settings and compute options below are all generated from the plug-in registry.`)+`
+<div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
+<section class="card">
+ <h2 style="font-size:20px;margin-bottom:14px">What to train</h2>
+ <div class="fields">
+  <div><label class="lbl" for="tTask">Task</label><select id="tTask">${reg().tasks.map(x=>`<option value="${esc(x.id)}" ${x.id===t.task?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
+  <div><label class="lbl" for="tData">Dataset</label><select id="tData">${dsOk.length?dsOk.map(x=>`<option value="${esc(x.id)}" ${x.id===t.dataset?'selected':''}>${esc(x.name)} · ${x.size.toLocaleString()}</option>`).join(''):'<option value="">No dataset for this task yet</option>'}</select></div>
+ </div>
+ <div style="margin-top:14px"><span class="lbl">Model</span>
+  <div class="row" style="justify-content:space-between;border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+   <div>${m?`<b>${esc(m.name)}</b> ${licB(m)}<div class="small">${esc(m.ref)} · ${esc(pl?.name||'')} · pretrained on ${esc(m.pre)}</div>`:`<span class="small">No models registered for this task yet. Import one, or add one in the plug-in registry.</span>`}</div>
+   <button class="btn sm" data-act="togglePicker"><i class="ti ti-${S.ui.picker.open?'chevron-up':'list-search'}" aria-hidden="true"></i>${S.ui.picker.open?'Close':'Change model'}</button>
+  </div>
+  ${bake.length?`<p class="small" style="margin:8px 0 0">Bake-off: also training ${bake.map(id=>esc(mdl(id)?.name)).join(', ')} on 20% of the data for a quick comparison.</p>`:''}
+ </div>
+ ${S.ui.picker.open?picker():''}
+ <div style="margin-top:14px"><label class="lbl" for="tComp">Compute</label><select id="tComp">${reg().compute.map(x=>{const e=estimate(m,d,x,t.settings);return `<option value="${esc(x.id)}" ${x.id===t.compute?'selected':''}>${esc(x.name)} · ${esc(x.gpu)}${e&&!e.fits?' · too small':''}${x.cost?` · $${x.cost}/h`:' · free'}</option>`}).join('')}</select>
+ <p class="small" style="margin:6px 0 0">${esc(c?.note||'')}</p></div>
+</section>
+<section class="card">
+ <div class="row" style="justify-content:space-between;margin-bottom:14px"><h2 style="font-size:20px">Settings</h2>
+  <div class="seg" role="group" aria-label="Preset">${['fast','balanced','accurate'].map(k=>`<button data-act="preset" data-v="${k}" class="${t.preset===k?'on':''}">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}</div></div>
+ <div class="fields">${basic.map(f=>fieldHTML(f,t.settings[f.k],'s-')).join('')}</div>
+ ${adv.length?`<button class="btn sm" style="margin-top:14px" data-act="adv"><i class="ti ti-adjustments" aria-hidden="true"></i>${t.adv?'Hide':'Show'} advanced settings (${adv.length})</button>${t.adv?`<div class="fields" style="margin-top:12px">${adv.map(f=>fieldHTML(f,t.settings[f.k],'s-')).join('')}</div>`:''}`:''}
+ <p class="small" style="margin:12px 0 0">Fields come from the ${esc(pl?.name||'')} plug-in (${esc(pl?.license||'')}). Add a field to its registry entry and it appears here.</p>
+</section>
+</div>
+<section class="card" style="margin-top:14px">
+ <div class="grid4">
+  <div class="stat"><b>${est&&est.hours!=null?fmtH(est.hours):'Depends'}</b><span>estimated time${bake.length?' (main run)':''}</span></div>
+  <div class="stat"><b>${est?est.vram+' GB':'–'}</b><span>GPU memory needed · ${c?c.vram:'–'} GB available</span></div>
+  <div class="stat"><b>${est&&est.cost!=null?(est.cost?'$'+est.cost.toFixed(2):'Free'):'–'}</b><span>estimated cost</span></div>
+  <div class="stat"><b>${badge(lic,LICTXT[lic])}</b><span>license of the trained model</span></div>
+ </div>
+ <p class="sample">Estimates are rough sample figures for the prototype.</p>
+ <div style="display:grid;gap:8px;margin-top:10px">${warns.map(([k,i,txt])=>`<div class="note ${k}"><i class="ti ${i}" aria-hidden="true"></i><div>${txt}</div></div>`).join('')}</div>
+ ${t.msg?`<div class="note ok" style="margin-top:10px"><i class="ti ti-check" aria-hidden="true"></i><div>${esc(t.msg)}</div></div>`:''}
+ <div class="row" style="justify-content:flex-end;margin-top:14px">
+  <button class="btn" data-act="showConfig"><i class="ti ti-file-code" aria-hidden="true"></i>View config</button>
+  <button class="btn pri" data-act="start" ${!m||!d?'aria-disabled="true"':''}><i class="ti ti-player-play" aria-hidden="true"></i>${c?.manual?'Get Colab notebook':bake.length?`Start ${bake.length+1} runs`:'Start training'}</button>
+ </div>
+</section>`;
+};
+
+function picker(){
+ const t=T(),pk=S.ui.picker,c=comp(t.compute),d=dset(t.dataset);
+ const all=reg().models.filter(m=>m.task===t.task);
+ const sources=[...new Set(['Recommended','Hugging Face Hub','Framework catalogs','My models',...all.map(m=>m.source)])];
+ let list=pk.tab==='Import'?[]:all.filter(m=>pk.tab==='All'||m.source===pk.tab);
+ if(pk.q)list=all.filter(m=>(m.name+' '+m.ref+' '+m.license).toLowerCase().includes(pk.q.toLowerCase()));
+ if(pk.lic==='commercial')list=list.filter(m=>m.lic==='green');
+ if(pk.lic==='noCopyleft')list=list.filter(m=>m.lic!=='yellow'&&m.lic!=='red');
+ const withEst=list.map(m=>({m,e:estimate(m,d,c,defaults(plug(m.plugin),t.task,t.preset))}));
+ let rows=pk.fit?withEst.filter(x=>!x.e||x.e.fits):withEst;
+ const hidden=withEst.length-rows.length;
+ rows.sort((a,b)=>pk.sort==='speed'?b.m.speed-a.m.speed:pk.sort==='size'?a.m.params-b.m.params:b.m.acc-a.m.acc);
+ const spd=['','Very slow','Slow','Medium','Fast','Very fast'];
+ return `<div style="margin-top:12px;border:2px solid var(--sea);border-radius:12px;padding:14px">
+ <div class="row" style="justify-content:space-between;margin-bottom:10px"><b>Choose a model · ${esc(task(t.task).name)}</b><button class="btn sm" data-act="wizard"><i class="ti ti-wand" aria-hidden="true"></i>Help me choose</button></div>
+ ${pk.wiz?wizard():''}
+ <div class="tabs" role="tablist">${[...sources,'All','Import'].map(s=>`<button role="tab" aria-selected="${pk.tab===s}" class="${pk.tab===s&&!pk.q?'on':''}" data-act="ptab" data-v="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+ ${pk.tab==='Import'?importForm():`
+ <div class="fields" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+  <div><label class="lbl" for="pkQ">Search</label><input type="text" id="pkQ" value="${esc(pk.q)}" placeholder="Name, repo or license"></div>
+  <div><label class="lbl" for="pkLic">License</label><select id="pkLic"><option value="any" ${pk.lic==='any'?'selected':''}>Any license</option><option value="commercial" ${pk.lic==='commercial'?'selected':''}>Commercial-safe only</option><option value="noCopyleft" ${pk.lic==='noCopyleft'?'selected':''}>No copyleft or non-commercial</option></select></div>
+  <div><label class="lbl" for="pkSort">Sort by</label><select id="pkSort"><option value="acc" ${pk.sort==='acc'?'selected':''}>Accuracy</option><option value="speed" ${pk.sort==='speed'?'selected':''}>Speed</option><option value="size" ${pk.sort==='size'?'selected':''}>Smallest</option></select></div>
+  <label class="chk" for="pkFit"><input type="checkbox" id="pkFit" ${pk.fit?'checked':''}>Fits on ${esc(c?.name||'')}</label>
+ </div>
+ <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Model</th><th>License</th><th>Speed</th><th>Accuracy</th><th>Bake-off</th></tr></thead><tbody>
+ ${rows.map(({m,e})=>`<tr class="modelrow ${m.id===t.model?'sel':''}" data-act="pick" data-v="${esc(m.id)}"><td><b>${esc(m.name)}</b><div class="small">${m.params>=1000?(m.params/1000).toFixed(1)+'B params':m.params>1?m.params+'M params':''}${e&&e.vram?` · ~${e.vram} GB`:''} · ${esc(m.source)} · ${esc(plug(m.plugin)?.name||'')}</div></td><td>${licB(m)}</td><td>${spd[m.speed]}</td><td><div class="bar sea" style="width:80px"><i style="width:${Math.round((m.acc-.6)/.35*100)}%"></i></div></td><td><input type="checkbox" aria-label="Add ${esc(m.name)} to bake-off" data-bake="${esc(m.id)}" ${t.bake.includes(m.id)||m.id===t.model?'checked':''} ${m.id===t.model?'disabled':''}></td></tr>`).join('')||`<tr><td colspan="5"><div class="empty">No models match. Try another tab or turn off the filters.</div></td></tr>`}
+ </tbody></table></div>
+ ${hidden?`<p class="small">${hidden} model${hidden>1?'s are':' is'} hidden because ${hidden>1?'they don’t':'it doesn’t'} fit on ${esc(c.name)}.</p>`:''}
+ <p class="sample">Sizes, speeds and accuracy bars are indicative sample values; licenses should be checked on each model card.</p>`}
+ </div>`;
+}
+function wizard(){
+ const w=S.ui.picker.wiz,t=T();
+ const q=(k,l,o)=>`<div><span class="lbl">${l}</span><div class="seg">${o.map(([v,txt])=>`<button data-act="wiz" data-k="${k}" data-v="${v}" class="${w[k]===v?'on':''}">${txt}</button>`).join('')}</div></div>`;
+ let rec='';
+ if(w.prio&&w.lic&&w.where){
+  const c=comp(w.where==='edge'?'kaggle':t.compute);
+  let ms=reg().models.filter(m=>m.task===t.task&&m.source!=='My models');
+  if(w.lic==='yes')ms=ms.filter(m=>m.lic==='green');
+  ms=ms.filter(m=>{const e=estimate(m,dset(t.dataset),c,defaults(plug(m.plugin),t.task,'balanced'));return !e||e.fits;});
+  const sc=m=>w.prio==='speed'?m.speed*2+m.acc*5:w.prio==='acc'?m.acc*10+m.speed*.3:m.acc*6+m.speed;
+  ms.sort((a,b)=>sc(b)-sc(a));
+  rec=ms.slice(0,3).map((m,i)=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding-top:8px"><div><b>${i+1}. ${esc(m.name)}</b> ${licB(m)}<div class="small">${i===0?'Best overall match for your answers':m.speed>=4?'Faster option':'More accurate option'} · pretrained on ${esc(m.pre)}</div></div><button class="btn sm" data-act="pick" data-v="${esc(m.id)}">Use</button></div>`).join('')||'<p class="small">No model matches all three answers. Relax the license answer or pick bigger compute.</p>';
+ }
+ return `<div class="card" style="margin-bottom:12px;display:grid;gap:12px;background:var(--bg)">
+ ${q('where','Where will it run?',[['server','Server GPU'],['cpu','Regular CPU'],['edge','Edge device']])}
+ ${q('prio','What matters more?',[['speed','Speed'],['bal','Balance'],['acc','Accuracy']])}
+ ${q('lic','Commercial product?',[['yes','Yes'],['no','No, research or internal']])}
+ ${rec}</div>`;
+}
+function importForm(){
+ return `<div style="display:grid;gap:12px">
+ <div><label class="lbl" for="impRef">Hugging Face model id or Git repository</label><input type="text" id="impRef" placeholder="org/model-name or https://github.com/…"></div>
+ <div><label class="lbl" for="impFile">Or a weights file (.pt, .safetensors, .onnx)</label><input type="file" id="impFile" accept=".pt,.pth,.safetensors,.onnx,.bin"></div>
+ <div><label class="lbl" for="impPlug">Train it with</label><select id="impPlug">${reg().plugins.filter(p=>p.tasks.includes(T().task)).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>
+ <p class="small" style="margin:0">The license is read from the model card when the backend is connected. Until then it shows as unknown.</p>
+ <div><button class="btn pri" data-act="import"><i class="ti ti-download" aria-hidden="true"></i>Add model</button></div></div>`;
+}
+
+V.runs=()=>{
+ const rs=projRuns().slice().sort((a,b)=>b.id-a.id);
+ return head('Runs',`${esc(proj().name)} · runs keep going in the background, on whichever compute they were sent to.`,`<a class="btn pri" href="#train"><i class="ti ti-plus" aria-hidden="true"></i>New run</a>`)+
+ `<section class="card scroll">${rs.length?`<table class="stack"><thead><tr><th>Run</th><th>Model</th><th>Compute</th><th>Status</th><th>Progress</th><th>Loss</th><th>License</th><th>Actions</th></tr></thead><tbody>${rs.map(r=>{
+  const m=mdl(r.model),c=comp(r.compute),lc=runLic(r);
+  const st={done:['ok','Finished'],running:['info','Running'],queued:['unk','Queued'],stopped:['warn','Stopped']}[r.status];
+  return `<tr><td><b>${runName(r)}</b><div class="small">${esc(r.created)}${r.bake?' · bake-off':''}</div></td><td>${esc(m?.name)}</td><td>${esc(c?.name)}<div class="small">${esc(c?.gpu)}</div></td><td>${badge(st[0],st[1])}</td><td><div class="bar" style="width:110px"><i style="width:${r.progress}%"></i></div><div class="small">${Math.round(r.progress)}%${r.metric!=null?' · '+esc(task(m.task).metrics[0])+' '+pct(r.metric):''}</div></td><td>${spark(r.loss)}</td><td>${badge(lc,LICTXT[lc])}</td><td><div class="row">${r.status==='running'||r.status==='queued'?`<button class="btn sm" data-act="stop" data-v="${r.id}">Stop</button>`:''}${r.status==='stopped'?`<button class="btn sm" data-act="resume" data-v="${r.id}">Resume</button>`:''}${r.status==='done'?`<button class="btn sm" data-act="goEval" data-v="${r.id}">Evaluate</button>`:''}<button class="btn sm" data-act="dup" data-v="${r.id}" aria-label="Duplicate run ${r.id}"><i class="ti ti-copy" aria-hidden="true"></i></button></div></td></tr>`}).join('')}</tbody></table>`:'<div class="empty">No runs yet. Start one from Train.</div>'}
+ <p class="sample">Sample runs; progress is simulated in this prototype.</p></section>`;
+};
+
+function evalData(r){
+ const m=mdl(r.model),tk=task(m.task),d=dset(r.dataset);
+ const base=r.metric??m.acc;
+ const cls=Object.keys(d?.classes||{a:1});
+ const h=(s)=>{let x=0;for(const ch of s)x=(x*31+ch.charCodeAt(0))%997;return x/997;};
+ const per=cls.map(c=>[c,Math.min(.99,Math.max(.3,base+(h(c+r.id)-.5)*.16))]);
+ const mets=tk.metrics.map((n,i)=>[n,n==='Eval loss'?(1.2-base).toFixed(2):n==='Perplexity'?(6.5-base*4).toFixed(2):n.startsWith('Reported')?'See logs':pct(Math.min(.99,base-(i===1&&n.includes('95')?.25:0)+(i>1?(h(n+r.id)-.5)*.08:0)))]);
+ return {m,tk,d,cls,per,mets,base};
+}
+V.evaluate=()=>{
+ const done=projRuns().filter(r=>r.status==='done');
+ if(!done.length)return head('Evaluate','')+`<div class="card empty">No finished runs in this project yet.</div>`;
+ if(!done.find(r=>r.id===S.ui.evalRun))S.ui.evalRun=done[done.length-1].id;
+ const r=S.runs.find(x=>x.id===S.ui.evalRun);
+ const {m,tk,cls,per,mets,base}=evalData(r);
+ const sel=`<div style="width:min(320px,100%)"><label class="lbl" for="evSel">Run</label><select id="evSel">${done.map(x=>`<option value="${x.id}" ${x.id===r.id?'selected':''}>${runName(x)} · ${esc(mdl(x.model)?.name)}</option>`).join('')}</select></div>`;
+ const labels=[...cls,...(tk.kind==='vision'||tk.kind==='video'?['background']:[])];
+ const n=labels.length;
+ const cm=labels.map((a,i)=>labels.map((b,j)=>i===j?Math.round(200*base):Math.round(200*(1-base)/(n-1)*(1+((i*3+j)%3-1)*.5))));
+ const mx=Math.max(...cm.flat());
+ const mistakes=tk.kind==='vision'||tk.kind==='video'?[['False alarm','Pen held near mouth',.62],['Missed','Cigarette partly hidden by hand',.31],['False alarm','Breath in cold air',.55],['Missed','Small person far from camera',.22]]:tk.kind==='text'?[['Wrong label','“Can’t log in after paying” → billing, should be account',.58],['Wrong label','“App crashes when I export” → feature request, should be bug',.51]]:[['Weaker answer','Refund policy question: answer misses the 30-day limit',.0],['Weaker answer','Asked to escalate, model kept troubleshooting',.0]];
+ const thumb=(k,i)=>`<svg viewBox="0 0 160 100" role="img" aria-label="${esc(k[1])}"><rect width="160" height="100" fill="var(--sea)"/><rect y="70" width="160" height="30" fill="var(--line)"/><circle cx="${60+i*12}" cy="38" r="13" fill="var(--ink)" opacity=".75"/><rect x="${47+i*12}" y="52" width="26" height="40" rx="8" fill="var(--ink)" opacity=".75"/><rect x="${70+i*12}" y="40" width="${k[0]==='Missed'?8:14}" height="4" fill="${k[0]==='Missed'?'#fff':'var(--brown)'}"/><rect x="${40+i*12}" y="20" width="56" height="${k[0]==='Missed'?0:40}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-dasharray="5 3"/></svg>`;
+ return head(`${runName(r)} · ${m.name}`,`${esc(tk.name)} · evaluated on the held-out test split, which training never sees.`,sel)+`
+<div class="grid4">${mets.map(([k,v],i)=>`<div class="stat" ${i?'style="background:var(--panel);color:var(--ink);border:1px solid var(--line)"':''}><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}</div>
+<div class="grid2" style="margin-top:14px">
+ <section class="card"><h2 style="font-size:20px;margin-bottom:12px">Per class</h2>
+ ${per.map(([c,v])=>`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${esc(c)}</span><b>${pct(v)}</b></div><div class="bar"><i style="width:${v*100}%"></i></div></div>`).join('')}
+ ${per.some(([,v])=>v<base-.04)?`<div class="note warn"><i class="ti ti-bulb" aria-hidden="true"></i><div>The weakest class is ${esc(per.slice().sort((a,b)=>a[1]-b[1])[0][0])}. More labeled examples of it usually help most.</div></div>`:''}
+ </section>
+ ${tk.kind==='llm'||tk.kind==='custom'?`<section class="card"><h2 style="font-size:20px;margin-bottom:12px">Training curve</h2>${spark(r.loss,420,140).replace('width="420"','width="100%"')}<p class="small">Validation loss per evaluation step.</p></section>`:`<section class="card scroll"><h2 style="font-size:20px;margin-bottom:12px">Confusion matrix</h2>
+ <div class="cm" style="grid-template-columns:minmax(80px,auto) repeat(${n},minmax(44px,1fr))"><div></div>${labels.map(l=>`<div class="small">${esc(l)}</div>`).join('')}
+ ${cm.map((row,i)=>`<div class="small" style="text-align:right">${esc(labels[i])}</div>`+row.map((v,j)=>`<div style="background:color-mix(in srgb,${i===j?'var(--seaInk)':'var(--acc)'} ${Math.round(v/mx*85)+5}%,transparent);color:${v/mx>.5?'#fff':'var(--ink)'}">${v}</div>`).join('')).join('')}</div>
+ <p class="small">Rows are the true class, columns what the model predicted.</p></section>`}
+</div>
+<section class="card" style="margin-top:14px"><h2 style="font-size:20px;margin-bottom:12px">Mistakes to review</h2>
+${tk.kind==='vision'||tk.kind==='video'?`<div class="grid4">${mistakes.map((k,i)=>`<div class="thumb">${thumb(k,i)}<p><b>${esc(k[0])}</b> · ${esc(k[1])}${k[2]?` · ${Math.round(k[2]*100)}%`:''}</p></div>`).join('')}</div>`:`<div style="display:grid;gap:8px">${mistakes.map(k=>`<div class="note warn"><i class="ti ti-message-exclamation" aria-hidden="true"></i><div><b>${esc(k[0])}</b> · ${esc(k[1])}</div></div>`).join('')}</div>`}
+<p class="sample">Sample metrics and examples for the prototype.</p></section>`;
+};
+
+V.compare=()=>{
+ const done=projRuns().filter(r=>r.status==='done');
+ if(!done.length)return head('Compare','')+`<div class="card empty">No finished runs to compare yet.</div>`;
+ if(!S.ui.cmp.filter(id=>done.find(r=>r.id===id)).length)S.ui.cmp=done.slice(-3).map(r=>r.id);
+ const sel=done.filter(r=>S.ui.cmp.includes(r.id));
+ const ev=sel.map(r=>({r,...evalData(r)}));
+ const best=ev.slice().sort((a,b)=>b.base-a.base)[0];
+ const keys=[['Model',x=>x.m.name],['License',x=>LICTXT[runLic(x.r)]],['Compute',x=>comp(x.r.compute)?.name],['Dataset',x=>dset(x.r.dataset)?.name],['Size',x=>x.m.params>=1000?(x.m.params/1000).toFixed(1)+'B':x.m.params+'M params'],['Pretrained on',x=>x.m.pre]];
+ return head('Compare runs',`${esc(proj().name)} · tick the runs to put side by side.`)+`
+<div class="row" style="margin-bottom:14px">${done.map(r=>`<label class="chk card" style="padding:4px 14px" for="cmp${r.id}"><input type="checkbox" id="cmp${r.id}" data-cmp="${r.id}" ${S.ui.cmp.includes(r.id)?'checked':''}>${runName(r)} · ${esc(mdl(r.model)?.name)}</label>`).join('')}</div>
+${ev.length?`<section class="card"><h2 style="font-size:22px;margin-bottom:6px">${esc(best.m.name)} (${runName(best.r)}) leads on ${esc(best.tk.metrics[0])}</h2><p class="small" style="margin:0 0 14px">${ev.length>1?`${pct(best.base-ev.slice().sort((a,b)=>a.base-b.base)[0].base).replace('%',' points')} ahead of the lowest run.`:'Tick at least two runs to compare.'}</p>
+${best.tk.metrics.filter(n=>!n.startsWith('Reported')).map((n,i)=>`<div style="margin-bottom:14px"><b>${esc(n)}</b>${ev.map(x=>{const v=x.mets[i][1];const num=parseFloat(v);return `<div class="row" style="margin-top:6px"><span style="width:150px" class="small">${runName(x.r)} · ${esc(x.m.name)}</span><div class="bar" style="flex:1"><i style="width:${v.endsWith('%')?num:Math.min(100,num*20)}%;${x===best?'':'background:var(--seaInk)'}"></i></div><b style="width:64px;text-align:right">${esc(v)}</b></div>`}).join('')}</div>`).join('')}
+</section>
+<section class="card scroll" style="margin-top:14px"><h2 style="font-size:20px;margin-bottom:8px">What differs</h2><table><thead><tr><th></th>${ev.map(x=>`<th>${runName(x.r)}</th>`).join('')}</tr></thead><tbody>${keys.map(([k,f])=>{const vals=ev.map(f);const diff=new Set(vals).size>1;return `<tr><td class="small">${k}</td>${vals.map(v=>`<td style="${diff?'font-weight:600;color:var(--acc)':''}">${esc(v)}</td>`).join('')}</tr>`}).join('')}</tbody></table><p class="small">Values that differ between runs are highlighted.</p></section>`:'<div class="card empty">Tick at least one run.</div>'}`;
+};
+
+let tryURL=null,tryKind=null;
+V.try=()=>{
+ const done=projRuns().filter(r=>r.status==='done');
+ if(!done.length)return head('Try it','')+`<div class="card empty">Finish a run first, then try it here.</div>`;
+ if(!done.find(r=>r.id===S.ui.tryRun))S.ui.tryRun=done[done.length-1].id;
+ const r=S.runs.find(x=>x.id===S.ui.tryRun),m=mdl(r.model),tk=task(m.task);
+ const sel=`<div style="width:min(320px,100%)"><label class="lbl" for="trySel">Model</label><select id="trySel">${done.map(x=>`<option value="${x.id}" ${x.id===r.id?'selected':''}>${runName(x)} · ${esc(mdl(x.model)?.name)}</option>`).join('')}</select></div>`;
+ const vis=tk.kind==='vision'||tk.kind==='video';
+ let out='';
+ if(vis&&tryURL){
+  out=tryKind==='video'?`<video src="${tryURL}" controls style="width:100%;border-radius:10px;max-height:420px;background:#000"></video>
+   <h3 style="margin:14px 0 8px">Smoking detected</h3><div class="tl" aria-label="Detection timeline">${[[8,17],[41,52],[77,84]].map(([a,b])=>`<i style="left:${a}%;width:${b-a}%"></i>`).join('')}</div>
+   <div class="row small" style="justify-content:space-between;margin-top:4px"><span>Start</span><span>3 segments</span><span>End</span></div>`
+  :`<div style="position:relative;display:inline-block;max-width:100%"><img src="${tryURL}" alt="Your uploaded image" style="max-width:100%;max-height:440px;border-radius:10px;display:block"><div style="position:absolute;left:38%;top:22%;width:24%;height:30%;border:3px solid var(--acc);border-radius:4px"><span class="b bad" style="position:absolute;top:-26px;left:-3px;background:var(--acc);color:#fff">${esc(Object.keys(dset(r.dataset)?.classes||{object:1})[0])} 0.78</span></div></div>`;
+  out+=`<p class="sample">Simulated output. Connect the training backend to run the real model.</p>`;
+ }
+ return head('Try it',`Drop in your own ${vis?'image or video':'text'} and see what ${esc(m.name)} does.`,sel)+`
+<section class="card">${vis?`<label class="lbl" for="tryFile">Image or video</label><input type="file" id="tryFile" accept="image/*,video/*"><div style="margin-top:14px">${out||'<div class="empty">Choose a file to run the model on it.</div>'}</div>`:
+ `<label class="lbl" for="tryText">${tk.kind==='llm'?'Message to the assistant':'Text to classify'}</label><textarea id="tryText" style="font-family:inherit;font-size:16px">${tk.kind==='llm'?'Hi, I was charged twice for my order. What should I do?':'I paid but my account still says free plan'}</textarea>
+ <div style="margin-top:10px"><button class="btn pri" data-act="runText">Run</button></div><div id="textOut" style="margin-top:12px"></div>`}</section>`;
+};
+
+V.export=()=>{
+ const done=projRuns().filter(r=>r.status==='done');
+ if(!done.length)return head('Export','')+`<div class="card empty">Finish a run first.</div>`;
+ const e=S.ui.exp;
+ if(!done.find(r=>r.id===e.run))e.run=done[done.length-1].id;
+ const r=S.runs.find(x=>x.id===e.run),m=mdl(r.model),tk=task(m.task),lc=runLic(r),d=dset(r.dataset);
+ const fmts={vision:['ONNX','TensorRT engine','OpenVINO','TorchScript','Hugging Face folder'],video:['ONNX','TorchScript','Hugging Face folder'],text:['ONNX','Hugging Face folder'],llm:['Merged weights (Hugging Face)','LoRA adapter only','GGUF (llama.cpp)'],tabular:['ONNX','Native model file'],custom:['Whatever your script saves']}[tk.kind];
+ if(!fmts.includes(e.fmt))e.fmt=fmts[0];
+ const why=[m.lic!=='green'?`model ${m.name} is ${m.license}`:'',d&&d.lic!=='green'?`dataset ${d.name} is ${d.license}`:''].filter(Boolean).join('; ');
+ const needOk=SEV[lc]>=1;
+ return head('Export',`Package a trained model to deploy it.`,`<div style="width:min(320px,100%)"><label class="lbl" for="expSel">Run</label><select id="expSel">${done.map(x=>`<option value="${x.id}" ${x.id===r.id?'selected':''}>${runName(x)} · ${esc(mdl(x.model)?.name)}</option>`).join('')}</select></div>`)+`
+<div class="grid2">
+<section class="card"><h2 style="font-size:20px;margin-bottom:12px">Format</h2>
+ <div style="display:grid;gap:4px">${fmts.map((f,i)=>`<label class="chk" for="fmt${i}"><input type="radio" name="fmt" id="fmt${i}" data-fmt="${esc(f)}" ${f===e.fmt?'checked':''}>${esc(f)}</label>`).join('')}</div>
+</section>
+<section class="card"><h2 style="font-size:20px;margin-bottom:12px">License check</h2>
+ <p style="margin:0 0 10px">${badge(lc,LICTXT[lc])}</p>
+ ${needOk?`<div class="note ${lc==='red'?'bad':'warn'}"><i class="ti ti-alert-triangle" aria-hidden="true"></i><div>Not cleared for commercial use: ${esc(why||'license unknown')}. You can export it for research or internal testing.</div></div>
+ <label class="chk" for="expOk"><input type="checkbox" id="expOk" ${e.ok?'checked':''}>I understand, export anyway</label>`:`<div class="note ok"><i class="ti ti-shield-check" aria-hidden="true"></i><div>Model and dataset licenses allow commercial use. Keep their license notices with what you ship.</div></div>`}
+</section></div>
+<section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:8px"><h2 style="font-size:20px">Command the app will run</h2><button class="btn sm" data-act="copy" data-v="expCmd"><i class="ti ti-copy" aria-hidden="true"></i>Copy</button></div>
+<pre id="expCmd" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin:0"><code>studio export --run ${r.id} --format "${esc(e.fmt)}" --out exports/${esc(proj().name.toLowerCase().replace(/\s+/g,'-'))}-run${r.id}</code></pre>
+<div class="row" style="justify-content:flex-end;margin-top:12px"><span id="expMsg" class="small"></span><button class="btn pri" data-act="doExport"><i class="ti ti-package-export" aria-hidden="true"></i>Export</button></div></section>`;
+};
+
+V.data=()=>{
+ const p=proj(),tk=task(p.task);
+ const list=reg().datasets.filter(d=>d.task===p.task);
+ if(!list.find(d=>d.id===S.ui.dataSel))S.ui.dataSel=list[0]?.id;
+ const d=dset(S.ui.dataSel);
+ let body='<div class="card empty">No datasets for this task yet. Import one below.</div>';
+ if(d){
+  const cls=Object.entries(d.classes),mx=Math.max(...cls.map(c=>c[1])),mn=Math.min(...cls.map(c=>c[1]));
+  const warns=[];
+  if(mx/mn>3)warns.push(['warn',`Class imbalance: ${esc(cls.find(c=>c[1]===mn)[0])} has ${mn} examples against ${mx}. Add more, or the model will tend to miss it.`]);
+  if(d.lic==='red')warns.push(['bad',`${esc(d.license)}: models trained on this can’t be used commercially.`]);
+  if(d.size<500)warns.push(['warn','Fewer than 500 examples. Expect modest accuracy; start with a small model.']);
+  body=`<div class="grid4"><div class="stat"><b>${d.size.toLocaleString()}</b><span>${tk.kind==='text'||tk.kind==='llm'?'examples':'images'}</span></div><div class="stat" style="background:var(--panel);color:var(--ink);border:1px solid var(--line)"><b>${cls.length}</b><span>classes</span></div><div class="stat" style="background:var(--panel);color:var(--ink);border:1px solid var(--line)"><b>${esc(d.format)}</b><span>format</span></div><div class="stat" style="background:var(--panel);color:var(--ink);border:1px solid var(--line)"><b>${badge(d.lic,d.license)}</b><span>${esc(d.source)}</span></div></div>
+  <div class="grid2" style="margin-top:14px"><section class="card"><h2 style="font-size:20px;margin-bottom:12px">Labels per class</h2>${cls.map(([c,v])=>`<div style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><span>${esc(c)}</span><b>${v.toLocaleString()}</b></div><div class="bar sea"><i style="width:${v/mx*100}%"></i></div></div>`).join('')}</section>
+  <section class="card"><h2 style="font-size:20px;margin-bottom:12px">Split</h2><div style="display:flex;height:36px;border-radius:8px;overflow:hidden">${d.split.map((v,i)=>v?`<div style="width:${v}%;background:${['var(--seaInk)','var(--acc)','var(--brown)'][i]};color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px">${v}%</div>`:'').join('')}</div><div class="row small" style="margin-top:8px;gap:16px"><span>Train</span><span>Validation</span><span>Test (never used in training)</span></div>
+  <div style="display:grid;gap:8px;margin-top:14px">${warns.map(([k,t])=>`<div class="note ${k}"><i class="ti ti-alert-triangle" aria-hidden="true"></i><div>${t}</div></div>`).join('')||'<div class="note ok"><i class="ti ti-check" aria-hidden="true"></i><div>No problems found.</div></div>'}</div></section></div>`;
+ }
+ return head('Data',`${esc(p.name)} · datasets for ${esc(tk.name.toLowerCase())}.`,list.length?`<div style="width:min(320px,100%)"><label class="lbl" for="dsSel">Dataset</label><select id="dsSel">${list.map(x=>`<option value="${esc(x.id)}" ${x.id===S.ui.dataSel?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>`:'')+body+`
+<section class="card" style="margin-top:14px"><h2 style="font-size:20px;margin-bottom:12px">Import a dataset</h2><div class="fields">
+ <div><label class="lbl" for="dsName">Name</label><input type="text" id="dsName" placeholder="e.g. warehouse-cams-jan"></div>
+ <div><label class="lbl" for="dsFmt">Format</label><select id="dsFmt">${tk.formats.map(f=>`<option>${esc(f)}</option>`).join('')}</select></div>
+ <div><label class="lbl" for="dsLic">License</label><select id="dsLic"><option value="green">Own data</option><option value="green">CC BY 4.0</option><option value="green">CC0 / public domain</option><option value="red">CC BY-NC 4.0</option><option value="grey">Unknown</option></select></div>
+ <div><label class="lbl" for="dsFile">Files (zip)</label><input type="file" id="dsFile" accept=".zip,.tar,.gz,.json,.csv,.jsonl"></div>
+</div><p class="small">Labeling tools like CVAT and Label Studio export straight into these formats.</p><button class="btn pri" data-act="addDataset"><i class="ti ti-upload" aria-hidden="true"></i>Import</button></section>`;
+};
+
+V.compute=()=>{
+ const ad=reg().adapters.find(a=>a.id===S.ui.addAdapter)||reg().adapters[0];
+ const busy=id=>S.runs.filter(r=>r.compute===id&&r.status==='running').length;
+ return head('Compute','Where training runs. Every backend is a plug-in; the same job runs the same way on each.')+`
+<div class="grid2">${reg().compute.map(c=>{const a=reg().adapters.find(x=>x.id===c.adapter);const b=busy(c.id);return `<section class="card"><div class="row" style="justify-content:space-between"><h2 style="font-size:20px">${esc(c.name)}</h2>${c.manual?badge('unk','Manual'):b?badge('info',b+' running'):badge('ok','Ready')}</div>
+<p class="small" style="margin:6px 0 12px">${esc(a?.name)} · ${esc(c.gpu)}</p><div class="grid4" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div><b style="font-size:22px">${c.vram} GB</b><div class="small">GPU memory</div></div><div><b style="font-size:22px">${c.speed}×</b><div class="small">speed</div></div><div><b style="font-size:22px">${c.cost?'$'+c.cost+'/h':'Free'}</b><div class="small">cost</div></div></div><p class="small" style="margin:10px 0 0">${esc(c.note)}</p></section>`}).join('')}</div>
+<p class="sample">Speeds and prices are sample figures, relative to the workstation.</p>
+<section class="card" style="margin-top:14px"><h2 style="font-size:20px;margin-bottom:12px">Add a compute backend</h2>
+<div class="fields"><div><label class="lbl" for="adSel">Type</label><select id="adSel">${reg().adapters.map(a=>`<option value="${esc(a.id)}" ${a.id===ad.id?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div>
+<div><label class="lbl" for="adName">Name</label><input type="text" id="adName" placeholder="e.g. Spare 3090"></div>
+${ad.fields.map(f=>fieldHTML(f,f.d,'ad-')).join('')}</div>
+<p class="small">Credentials (cloud keys, Kaggle token) are set up on the machine running the backend, never typed into the app.</p>
+<button class="btn pri" data-act="addCompute"><i class="ti ti-plus" aria-hidden="true"></i>Add backend</button></section>`;
+};
+
+const TEMPL={
+ model:{id:'my-detector',name:'My detector v2',ref:'my-org/my-detector-v2',task:'detection',plugin:'hf',source:'Hugging Face Hub',lic:'green',license:'MIT',params:25,vram:9,speed:4,acc:.82,pre:'COCO'},
+ task:{id:'keypoints',name:'Pose / keypoints',formats:['COCO keypoints'],metrics:['OKS mAP','PCK'],kind:'vision'},
+ plugin:{id:'detectron',name:'Detectron2',license:'Apache-2.0',tasks:['detection','segmentation','keypoints'],settings:[{k:'epochs',l:'Epochs',t:'number',d:30},{k:'lr',l:'Learning rate',t:'number',d:0.0025},{k:'roi',l:'ROI heads batch',t:'select',o:[128,256,512],d:256,adv:1}]},
+ adapter:{id:'slurm',name:'Slurm cluster',auto:true,fields:[{k:'partition',l:'Partition',t:'text',d:'gpu'},{k:'gpu',l:'GPU',t:'select',o:['A100 80GB','H100 80GB'],d:'A100 80GB'}]}};
+const REQ={model:['id','name','task','plugin','lic','license'],task:['id','name','formats','metrics','kind'],plugin:['id','name','tasks','settings'],adapter:['id','name','fields']};
+const COLL={model:'models',task:'tasks',plugin:'plugins',adapter:'adapters'};
+V.registry=()=>{
+ const k=S.ui.regKind;
+ if(!S.ui.regText)S.ui.regText=JSON.stringify(TEMPL[k],null,2);
+ const counts=[['Tasks',reg().tasks.length],['Framework plug-ins',reg().plugins.length],['Models',reg().models.length],['Compute adapters',reg().adapters.length]];
+ return head('Plug-in registry','The app has no hard-coded lists. Tasks, frameworks, models and compute types all live here, and every screen is built from them.')+`
+<div class="grid4">${counts.map(([l,n],i)=>`<div class="stat" ${i?'style="background:var(--panel);color:var(--ink);border:1px solid var(--line)"':''}><b>${n}</b><span>${l}</span></div>`).join('')}</div>
+<div class="grid2" style="margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
+<section class="card"><h2 style="font-size:20px;margin-bottom:12px">Add to the registry</h2>
+ <div class="seg" role="group" aria-label="Entry type" style="margin-bottom:12px">${Object.keys(TEMPL).map(x=>`<button data-act="regKind" data-v="${x}" class="${x===k?'on':''}">${x[0].toUpperCase()+x.slice(1)}</button>`).join('')}</div>
+ <label class="lbl" for="regText">Entry (JSON)</label><textarea id="regText" spellcheck="false" style="min-height:260px">${esc(S.ui.regText)}</textarea>
+ <div class="row" style="margin-top:10px"><button class="btn pri" data-act="regAdd"><i class="ti ti-plus" aria-hidden="true"></i>Validate and add</button><button class="btn" data-act="regReset">Reset example</button></div>
+ ${S.ui.regMsg?`<div class="note ${S.ui.regMsg.startsWith('Added')?'ok':'bad'}" style="margin-top:10px"><i class="ti ti-${S.ui.regMsg.startsWith('Added')?'check':'alert-triangle'}" aria-hidden="true"></i><div>${esc(S.ui.regMsg)}</div></div>`:''}
+</section>
+<section class="card"><h2 style="font-size:20px;margin-bottom:12px">How each entry is used</h2>
+ <div style="display:grid;gap:12px">
+ <div><b>Task</b><div class="small">Adds a choice to the task menu, with its data formats (Data screen) and metrics (Evaluate and Compare).</div></div>
+ <div><b>Framework plug-in</b><div class="small">Says which tasks it can train and lists its settings. Each setting (name, type, default, range, presets, advanced) becomes a form field on Train.</div></div>
+ <div><b>Model</b><div class="small">Appears in the model picker for its task, with license badge, size, speed and GPU memory used by the fit check.</div></div>
+ <div><b>Compute adapter</b><div class="small">Adds a backend type on Compute. Its fields become the "Add backend" form.</div></div>
+ <div class="note info"><i class="ti ti-info-circle" aria-hidden="true"></i><div>In the real app each entry also points to a small Python class that does the work; this prototype only shows the UI side.</div></div>
+ </div></section></div>
+<section class="card scroll" style="margin-top:14px"><h2 style="font-size:20px;margin-bottom:8px">Frameworks</h2><table class="stack"><thead><tr><th>Plug-in</th><th>License</th><th>Tasks</th><th>Settings</th></tr></thead><tbody>${reg().plugins.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc(p.license)}</td><td>${p.tasks.map(t=>esc(task(t)?.name||t)).join(', ')}</td><td>${p.settings.length}</td></tr>`).join('')}</tbody></table></section>`;
+};
+
+/* ---------- Render ---------- */
+function render(){
+ const v=S.ui.view;
+ $('nav').innerHTML=VIEWS.map(x=>x[0]==='-'?'<hr>':`<a href="#${x[0]}" class="${x[0]===v?'on':''}" ${x[0]===v?'aria-current="page"':''}><i class="ti ${x[2]}" aria-hidden="true"></i>${x[1]}</a>`).join('');
+ $('projSel').innerHTML=reg().projects.map(p=>`<option value="${esc(p.id)}" ${p.id===S.ui.project?'selected':''}>${esc(p.name)} · ${esc(task(p.task)?.name)}</option>`).join('');
+ const running=S.runs.filter(r=>r.status==='running').length;
+ $('computeStatus').innerHTML=`<span class="dot" style="${running?'background:var(--acc)':''}"></span>${running?running+' run'+(running>1?'s':'')+' training':'All compute idle'}`;
+ const f=document.activeElement,fid=f?.id,pos=f?.selectionStart;
+ $('main').innerHTML=(V[v]||V.train)();
+ if(fid&&$(fid)){$(fid).focus();try{if(pos!=null)$(fid).setSelectionRange(pos,pos)}catch(e){}}
+ save();
+}
+function save(){window.claude?.hot?.snapshot?.(()=>S);}
+function go(){const h=location.hash.slice(1);S.ui.view=VIEWS.some(x=>x[0]===h)?h:S.ui.view;render();}
+
+/* ---------- Actions ---------- */
+function setModel(id){const t=T(),m=mdl(id);if(!m)return;t.model=id;t.bake=t.bake.filter(x=>x!==id);t.settings=defaults(plug(m.plugin),t.task,t.preset);t.msg='';}
+function newRun(modelId,bake){
+ const t=T(),r=mkRun(S.nextRun++,S.ui.project,modelId,t.dataset,t.compute,null,'queued',0,0);
+ r.loss=[];r.settings={...t.settings};r.bake=bake;r.created='Dec 19';
+ const c=comp(t.compute);
+ if(c.adapter==='sky'||!S.runs.some(x=>x.compute===c.id&&x.status==='running'))r.status='running';
+ S.runs.push(r);return r;
+}
+function modal(html){$('modalRoot').innerHTML=`<div class="modal" data-act="closeModal"><div class="card" role="dialog" aria-modal="true" data-stop="1">${html}</div></div>`;$('modalRoot').querySelector('button,input,select,textarea')?.focus();}
+function configYaml(){
+ const t=T(),m=mdl(t.model),pl=plug(m.plugin);
+ const lines=[`project: ${proj().name}`,`task: ${t.task}`,`dataset: ${dset(t.dataset)?.name||''}`,`model:`,`  ref: ${m.ref}`,`  plugin: ${pl.id}`,`  license: ${m.license}`,`compute: ${comp(t.compute).id}`,`preset: ${t.preset}`,`settings:`,...Object.entries(t.settings).map(([k,v])=>`  ${k}: ${typeof v==='string'&&v.includes(' ')?JSON.stringify(v):v}`)];
+ if(t.bake.length)lines.push('bake_off:',`  fraction: 0.2`,`  models: [${t.bake.map(id=>mdl(id).ref).join(', ')}]`);
+ return lines.join('\n');
+}
+
+const A={
+ togglePicker(){S.ui.picker.open=!S.ui.picker.open;},
+ ptab(v){S.ui.picker.tab=v;S.ui.picker.q='';},
+ pick(v){setModel(v);S.ui.picker.open=false;S.ui.picker.wiz=null;},
+ wizard(){S.ui.picker.wiz=S.ui.picker.wiz?null:{};},
+ wiz(v,el){S.ui.picker.wiz[el.dataset.k]=v;},
+ preset(v){const t=T();t.preset=v;t.settings=defaults(plug(mdl(t.model)?.plugin),t.task,v);},
+ adv(){T().adv=!T().adv;},
+ showConfig(){if(!mdl(T().model))return;modal(`<div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="font-size:20px">Run config</h2><button class="btn sm" data-act="closeModal">Close</button></div><p class="small">The same file runs from the command line: <code>studio train config.yaml</code></p><pre id="cfgPre" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px">${esc(configYaml())}</pre><button class="btn" data-act="copy" data-v="cfgPre"><i class="ti ti-copy" aria-hidden="true"></i>Copy</button>`);return 'no';},
+ start(){
+  const t=T(),m=mdl(t.model),c=comp(t.compute);
+  if(!m||!dset(t.dataset)){t.msg='';return;}
+  if(c.manual){modal(`<div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="font-size:20px">Colab notebook ready</h2><button class="btn sm" data-act="closeModal">Close</button></div><p>Open Colab, choose a GPU runtime, paste this into the first cell and run it. Results are sent back to this project when it finishes.</p><pre id="nbPre" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px">!pip install -q studio-runner\n!studio-runner run --config - &lt;&lt;'EOF'\n${esc(configYaml())}\nEOF</pre><button class="btn" data-act="copy" data-v="nbPre"><i class="ti ti-copy" aria-hidden="true"></i>Copy</button>`);return 'no';}
+  const ids=[t.model,...t.bake.filter(x=>x!==t.model)];
+  ids.forEach((id,i)=>newRun(id,i>0));
+  t.bake=[];t.msg='';location.hash='runs';
+ },
+ stop(v){const r=S.runs.find(x=>x.id==v);r.status='stopped';},
+ resume(v){const r=S.runs.find(x=>x.id==v);r.status='running';},
+ dup(v){const r=S.runs.find(x=>x.id==v);const t=T();setModel(r.model);t.dataset=r.dataset;t.compute=r.compute;if(r.settings)t.settings={...r.settings};location.hash='train';},
+ goEval(v){S.ui.evalRun=+v;location.hash='evaluate';},
+ runText(){
+  const tk=task(mdl(S.runs.find(x=>x.id===S.ui.tryRun).model).task);
+  const out=$('textOut');
+  out.innerHTML=tk.kind==='llm'?`<div class="card" style="background:var(--bg)"><p style="margin:0">Sorry about the double charge. I can see why that’s worrying. Please reply with your order number and I’ll check the payment. If it was charged twice, the extra charge is refunded within 5–7 business days.</p></div><p class="sample">Simulated reply.</p>`:`<div class="row">${[['account',.71],['billing',.22],['bug',.05]].map(([l,p],i)=>`<span class="b ${i?'unk':'info'}">${l} ${Math.round(p*100)}%</span>`).join('')}</div><p class="sample">Simulated prediction.</p>`;
+  return 'no';
+ },
+ copy(v){const t=$(v)?.textContent||'';navigator.clipboard?.writeText(t).then(()=>{},()=>{});return 'no';},
+ doExport(){const e=S.ui.exp,r=S.runs.find(x=>x.id===e.run);if(SEV[runLic(r)]>=1&&!e.ok){$('expMsg').textContent='Tick the license box first.';return 'no';}$('expMsg').textContent=`Export of run ${r.id} as ${e.fmt} queued (prototype).`;return 'no';},
+ addDataset(){
+  const n=$('dsName').value.trim();if(!n){$('dsName').focus();$('dsName').placeholder='Enter a name first';return 'no';}
+  const lsel=$('dsLic');const p=proj();
+  const id='ds'+Date.now();
+  reg().datasets.push({id,name:n,task:p.task,format:$('dsFmt').value,size:800,classes:Object.fromEntries(Object.keys(dset(p.dataset)?.classes||{class_a:1}).map((k,i)=>[k,300+i*120])),split:[70,20,10],license:lsel.options[lsel.selectedIndex].text,lic:lsel.value,source:'Imported (sample stats until processed)'});
+  S.ui.dataSel=id;
+ },
+ addCompute(){
+  const ad=reg().adapters.find(a=>a.id===$('adSel').value);
+  const vals={};ad.fields.forEach(f=>{const el=$('ad-'+f.k);vals[f.k]=f.t==='bool'?el.checked:el.value;});
+  const g=reg().gpus[vals.gpu||vals.acc]||[16,.5,0];
+  reg().compute.push({id:'c'+Date.now(),name:$('adName').value.trim()||ad.name,adapter:ad.id,gpu:vals.gpu||vals.acc||'GPU',vram:g[0],speed:g[1],cost:+(g[2]*(vals.spot?.6:1)).toFixed(2),note:Object.entries(vals).map(([k,v])=>`${k}: ${v}`).join(' · '),manual:!ad.auto});
+ },
+ regKind(v){S.ui.regKind=v;S.ui.regText=JSON.stringify(TEMPL[v],null,2);S.ui.regMsg='';},
+ regReset(){S.ui.regText=JSON.stringify(TEMPL[S.ui.regKind],null,2);S.ui.regMsg='';},
+ regAdd(){
+  const k=S.ui.regKind;S.ui.regText=$('regText').value;
+  let o;try{o=JSON.parse(S.ui.regText);}catch(e){S.ui.regMsg='That isn’t valid JSON: '+e.message;return;}
+  const miss=REQ[k].filter(f=>o[f]==null);
+  if(miss.length){S.ui.regMsg='Missing fields: '+miss.join(', ');return;}
+  const coll=reg()[COLL[k]];
+  if(coll.some(x=>x.id===o.id)){S.ui.regMsg=`An entry with id "${o.id}" already exists. Change the id.`;return;}
+  if(k==='model'&&!task(o.task)){S.ui.regMsg=`Unknown task "${o.task}". Add the task first.`;return;}
+  if(k==='model'&&!plug(o.plugin)){S.ui.regMsg=`Unknown plug-in "${o.plugin}".`;return;}
+  if(k==='model'&&!LICCLS[o.lic]){S.ui.regMsg='lic must be green, yellow, red or grey.';return;}
+  if(k==='model'){o.params=+o.params||1;o.vram=+o.vram||4;o.speed=+o.speed||3;o.acc=+o.acc||.8;o.source=o.source||'Hugging Face Hub';o.ref=o.ref||o.id;o.pre=o.pre||'Unknown';}
+  coll.push(o);
+  S.ui.regMsg=`Added ${k} "${o.name}". ${k==='model'?'It now shows in the model picker for '+task(o.task).name+'.':k==='task'?'It now shows in the task menu on Train.':k==='plugin'?'Its settings appear on Train for its tasks.':'It now shows as a backend type on Compute.'}`;
+ },
+ newProject(){modal(`<h2 style="font-size:20px;margin-bottom:12px">New project</h2><div class="fields"><div><label class="lbl" for="npName">Name</label><input type="text" id="npName" placeholder="e.g. Helmet detection"></div><div><label class="lbl" for="npTask">Task</label><select id="npTask">${reg().tasks.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></div></div><p class="small" id="npErr"></p><div class="row" style="justify-content:flex-end"><button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="createProject">Create</button></div>`);return 'no';},
+ createProject(){const n=$('npName').value.trim();if(!n){$('npErr').textContent='Enter a name first.';return 'no';}const tk=$('npTask').value;const id='p'+Date.now();reg().projects.push({id,name:n,task:tk,dataset:reg().datasets.find(d=>d.task===tk)?.id||''});S.ui.project=id;$('modalRoot').innerHTML='';location.hash='data';},
+ closeModal(){$('modalRoot').innerHTML='';return 'no';},
+ import(){
+  const ref=$('impRef').value.trim(),file=$('impFile').files[0];
+  if(!ref&&!file){$('impRef').focus();$('impRef').placeholder='Enter a model id or choose a file';return 'no';}
+  const name=ref?ref.split('/').pop().replace(/\.git$/,''):file.name;
+  const id='imp'+Date.now();
+  reg().models.push({id,name,ref:ref||file.name,task:T().task,plugin:$('impPlug').value,source:'My models',lic:'grey',license:'Unknown (check model card)',params:25,vram:8,speed:3,acc:.8,pre:'Unknown'});
+  setModel(id);S.ui.picker.tab='My models';
+ }
+};
+
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-act]');
+ if(!el)return;
+ if(el.dataset.act==='closeModal'&&e.target.closest('[data-stop]')&&e.target.closest('[data-act]')!==el)return;
+ if(el.dataset.act==='closeModal'&&el.classList.contains('modal')&&e.target!==el)return;
+ if(el.dataset.act==='pick'&&e.target.closest('input'))return;
+ const f=A[el.dataset.act];if(!f)return;
+ const r=f(el.dataset.v,el);
+ if(r!=='no')render();else save();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('modalRoot').innerHTML){$('modalRoot').innerHTML='';}});
+document.addEventListener('change',e=>{
+ const el=e.target,t=T();
+ if(el.id==='projSel'){S.ui.project=el.value;S.ui.picker.open=false;}
+ else if(el.id==='tTask'){t.task=el.value;const d=reg().datasets.find(x=>x.task===el.value);t.dataset=d?.id||'';const m=reg().models.filter(x=>x.task===el.value);setModel((m.find(x=>x.source==='Recommended')||m[0]||{}).id);if(!m.length)t.model=null;t.bake=[];}
+ else if(el.id==='tData')t.dataset=el.value;
+ else if(el.id==='tComp')t.compute=el.value;
+ else if(el.dataset.set){const f=fieldsFor(plug(mdl(t.model)?.plugin),t.task).find(x=>x.k===el.dataset.set);t.settings[el.dataset.set]=el.type==='checkbox'?el.checked:f?.t==='number'?+el.value:el.value;}
+ else if(el.dataset.bake){const id=el.dataset.bake;t.bake=el.checked?[...new Set([...t.bake,id])]:t.bake.filter(x=>x!==id);}
+ else if(el.id==='pkLic')S.ui.picker.lic=el.value;
+ else if(el.id==='pkSort')S.ui.picker.sort=el.value;
+ else if(el.id==='pkFit')S.ui.picker.fit=el.checked;
+ else if(el.id==='evSel')S.ui.evalRun=+el.value;
+ else if(el.id==='trySel'){S.ui.tryRun=+el.value;}
+ else if(el.id==='expSel'){S.ui.exp.run=+el.value;S.ui.exp.ok=false;}
+ else if(el.dataset.fmt)S.ui.exp.fmt=el.dataset.fmt;
+ else if(el.id==='expOk')S.ui.exp.ok=el.checked;
+ else if(el.dataset.cmp){const id=+el.dataset.cmp;S.ui.cmp=el.checked?[...S.ui.cmp,id]:S.ui.cmp.filter(x=>x!==id);}
+ else if(el.id==='dsSel')S.ui.dataSel=el.value;
+ else if(el.id==='adSel')S.ui.addAdapter=el.value;
+ else if(el.id==='tryFile'){const f=el.files[0];if(!f)return;if(tryURL)URL.revokeObjectURL(tryURL);tryURL=URL.createObjectURL(f);tryKind=f.type.startsWith('video')?'video':'image';}
+ else return;
+ render();
+});
+let qT;
+document.addEventListener('input',e=>{
+ if(e.target.id==='pkQ'){clearTimeout(qT);const v=e.target.value;qT=setTimeout(()=>{S.ui.picker.q=v;render();},250);}
+ else if(e.target.id==='regText')S.ui.regText=e.target.value;
+});
+
+/* simulated training progress */
+setInterval(()=>{
+ let ch=false;
+ for(const r of S.runs){
+  if(r.status==='queued'&&!S.runs.some(x=>x!==r&&x.compute===r.compute&&x.status==='running')){r.status='running';ch=true;}
+  if(r.status!=='running')continue;
+  const m=mdl(r.model);
+  r.progress=Math.min(100,r.progress+(r.bake?6:2.5)*(comp(r.compute)?.speed||1));
+  const i=r.loss.length;r.loss.push(+(2.4*Math.exp(-i/7)+.35+((r.id*7+i*3)%5)/40).toFixed(3));
+  if(r.progress>=100){r.status='done';r.metric=Math.min(.97,(m?.acc||.8)+((r.id*13)%7-3)/100-(r.bake?.04:0));}
+  ch=true;
+ }
+ if(ch&&!document.querySelector('#main :focus')&&!$('modalRoot').innerHTML&&['runs','train','compute','evaluate','compare'].includes(S.ui.view)&&!(S.ui.view==='train'&&S.ui.picker.open))render();
+ else if(ch){const running=S.runs.filter(r=>r.status==='running').length;$('computeStatus').innerHTML=`<span class="dot" style="${running?'background:var(--acc)':''}"></span>${running?running+' run'+(running>1?'s':'')+' training':'All compute idle'}`;}
+},1500);
+
+addEventListener('hashchange',go);
+addEventListener('claude:export',e=>{try{e.detail.setRows?.('#main table',S.runs.map(r=>({Run:r.id,Model:mdl(r.model)?.name,Compute:comp(r.compute)?.name,Status:r.status,Progress:Math.round(r.progress)+'%'})))}catch(x){}});
+const start=d=>{if(d&&d.reg&&d.runs)S=d;go();};
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>

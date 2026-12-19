@@ -1,0 +1,53 @@
+[
+  {
+    "id": "local",
+    "name": "Workstation",
+    "adapter": "ssh",
+    "gpu": "RTX 4090 24GB",
+    "vram": 24,
+    "speed": 1,
+    "cost": 0,
+    "note": "Idle"
+  },
+  {
+    "id": "kaggle",
+    "name": "Kaggle",
+    "adapter": "kaggle",
+    "gpu": "T4 16GB",
+    "vram": 16,
+    "speed": 0.35,
+    "cost": 0,
+    "note": "21 h of 30 h GPU left this week"
+  },
+  {
+    "id": "a100",
+    "name": "Cloud A100",
+    "adapter": "sky",
+    "gpu": "A100 80GB",
+    "vram": 80,
+    "speed": 2.4,
+    "cost": 1.9,
+    "note": "Cheapest available cloud · spot"
+  },
+  {
+    "id": "h100",
+    "name": "Cloud H100",
+    "adapter": "sky",
+    "gpu": "H100 80GB",
+    "vram": 80,
+    "speed": 3.4,
+    "cost": 2.9,
+    "note": "On demand"
+  },
+  {
+    "id": "colab",
+    "name": "Colab notebook",
+    "adapter": "colab",
+    "gpu": "T4 15GB",
+    "vram": 15,
+    "speed": 0.35,
+    "cost": 0,
+    "note": "Opens a ready notebook; you run it",
+    "manual": true
+  }
+]

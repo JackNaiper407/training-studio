@@ -1,0 +1,20 @@
+[
+  {
+    "id": "p1",
+    "name": "Smoking detection",
+    "task": "detection",
+    "dataset": "smoking"
+  },
+  {
+    "id": "p2",
+    "name": "Ticket routing",
+    "task": "text",
+    "dataset": "tickets"
+  },
+  {
+    "id": "p3",
+    "name": "Support assistant",
+    "task": "llm",
+    "dataset": "chat"
+  }
+]

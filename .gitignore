@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Node / UI
+node_modules/
+dist/
+
+# Secrets and credentials: never commit
+.env
+.env.*
+*.pem
+*.key
+kaggle.json
+credentials*.json
+
+# Data, models and run outputs: too big for Git (use HF private repos / DVC later)
+data/
+datasets/
+runs/
+exports/
+mlruns/
+mlartifacts/
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.engine
+*.gguf
+*.bin
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# Original handoff files (duplicates of what's in the repo)
+Information/
+Model training studio.html
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

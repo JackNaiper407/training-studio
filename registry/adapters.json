@@ -1,0 +1,131 @@
+[
+  {
+    "id": "ssh",
+    "name": "Own GPU machine (worker agent)",
+    "auto": true,
+    "fields": [
+      {
+        "k": "host",
+        "l": "Machine name or address",
+        "t": "text",
+        "d": "gpu-box-2.local"
+      },
+      {
+        "k": "gpu",
+        "l": "GPU",
+        "t": "select",
+        "o": [
+          "RTX 4090 24GB",
+          "RTX 3090 24GB",
+          "RTX 4070 12GB",
+          "A6000 48GB"
+        ],
+        "d": "RTX 3090 24GB"
+      }
+    ]
+  },
+  {
+    "id": "sky",
+    "name": "Cloud via SkyPilot",
+    "auto": true,
+    "fields": [
+      {
+        "k": "cloud",
+        "l": "Cloud",
+        "t": "select",
+        "o": [
+          "Cheapest available",
+          "AWS",
+          "GCP",
+          "Azure",
+          "RunPod",
+          "Lambda"
+        ],
+        "d": "Cheapest available"
+      },
+      {
+        "k": "gpu",
+        "l": "GPU",
+        "t": "select",
+        "o": [
+          "L4 24GB",
+          "A10G 24GB",
+          "A100 80GB",
+          "H100 80GB"
+        ],
+        "d": "A100 80GB"
+      },
+      {
+        "k": "spot",
+        "l": "Use spot instances (cheaper, can be interrupted)",
+        "t": "bool",
+        "d": true
+      },
+      {
+        "k": "budget",
+        "l": "Budget limit per run (USD)",
+        "t": "number",
+        "d": 50
+      }
+    ]
+  },
+  {
+    "id": "k8s",
+    "name": "Kubernetes cluster",
+    "auto": true,
+    "fields": [
+      {
+        "k": "context",
+        "l": "Cluster context",
+        "t": "text",
+        "d": "company-gpu"
+      },
+      {
+        "k": "gpu",
+        "l": "GPU type",
+        "t": "select",
+        "o": [
+          "A100 80GB",
+          "L4 24GB",
+          "T4 16GB"
+        ],
+        "d": "L4 24GB"
+      }
+    ]
+  },
+  {
+    "id": "kaggle",
+    "name": "Kaggle notebooks",
+    "auto": true,
+    "fields": [
+      {
+        "k": "acc",
+        "l": "Accelerator",
+        "t": "select",
+        "o": [
+          "T4 16GB",
+          "P100 16GB"
+        ],
+        "d": "T4 16GB"
+      }
+    ]
+  },
+  {
+    "id": "colab",
+    "name": "Google Colab (manual)",
+    "auto": false,
+    "fields": [
+      {
+        "k": "gpu",
+        "l": "Expected GPU",
+        "t": "select",
+        "o": [
+          "T4 15GB",
+          "L4 22GB",
+          "A100 40GB"
+        ],
+        "d": "T4 15GB"
+      }
+    ]
+  }
+]

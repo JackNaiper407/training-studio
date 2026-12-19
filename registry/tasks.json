@@ -1,0 +1,115 @@
+[
+  {
+    "id": "detection",
+    "name": "Object detection",
+    "formats": [
+      "COCO JSON",
+      "YOLO txt",
+      "Pascal VOC"
+    ],
+    "metrics": [
+      "mAP50",
+      "mAP50-95",
+      "Precision",
+      "Recall"
+    ],
+    "kind": "vision"
+  },
+  {
+    "id": "classification",
+    "name": "Image classification",
+    "formats": [
+      "Folder per class",
+      "CSV + images"
+    ],
+    "metrics": [
+      "Accuracy",
+      "F1 (macro)",
+      "Precision",
+      "Recall"
+    ],
+    "kind": "vision"
+  },
+  {
+    "id": "segmentation",
+    "name": "Segmentation",
+    "formats": [
+      "COCO masks",
+      "PNG masks"
+    ],
+    "metrics": [
+      "mIoU",
+      "Dice",
+      "Pixel accuracy"
+    ],
+    "kind": "vision"
+  },
+  {
+    "id": "video",
+    "name": "Video action recognition",
+    "formats": [
+      "Clips + CSV labels",
+      "Kinetics-style folders"
+    ],
+    "metrics": [
+      "Top-1 accuracy",
+      "Top-5 accuracy",
+      "F1 (macro)"
+    ],
+    "kind": "video"
+  },
+  {
+    "id": "text",
+    "name": "Text classification",
+    "formats": [
+      "CSV (text,label)",
+      "JSONL"
+    ],
+    "metrics": [
+      "Accuracy",
+      "F1 (macro)",
+      "Precision",
+      "Recall"
+    ],
+    "kind": "text"
+  },
+  {
+    "id": "llm",
+    "name": "LLM fine-tuning",
+    "formats": [
+      "Chat JSONL",
+      "Instruction JSONL"
+    ],
+    "metrics": [
+      "Eval loss",
+      "Perplexity",
+      "Win rate vs base"
+    ],
+    "kind": "llm"
+  },
+  {
+    "id": "tabular",
+    "name": "Tabular prediction",
+    "formats": [
+      "CSV",
+      "Parquet"
+    ],
+    "metrics": [
+      "Accuracy",
+      "ROC AUC",
+      "F1"
+    ],
+    "kind": "tabular"
+  },
+  {
+    "id": "custom",
+    "name": "Custom (your own code)",
+    "formats": [
+      "Any"
+    ],
+    "metrics": [
+      "Reported by your script"
+    ],
+    "kind": "custom"
+  }
+]

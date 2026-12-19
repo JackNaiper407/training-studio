@@ -1,0 +1,624 @@
+[
+  {
+    "id": "hf",
+    "name": "Hugging Face Transformers",
+    "license": "Apache-2.0",
+    "tasks": [
+      "detection",
+      "classification",
+      "segmentation",
+      "video",
+      "text"
+    ],
+    "settings": [
+      {
+        "k": "epochs",
+        "l": "Epochs",
+        "t": "number",
+        "d": 40,
+        "min": 1,
+        "max": 500,
+        "p": {
+          "fast": 15,
+          "balanced": 40,
+          "accurate": 80
+        }
+      },
+      {
+        "k": "batch",
+        "l": "Batch size",
+        "t": "number",
+        "d": 8,
+        "min": 1,
+        "max": 256
+      },
+      {
+        "k": "lr",
+        "l": "Learning rate",
+        "t": "number",
+        "d": 0.00005,
+        "step": 0.00001
+      },
+      {
+        "k": "imgsz",
+        "l": "Image size",
+        "t": "select",
+        "o": [
+          512,
+          640,
+          800,
+          960
+        ],
+        "d": 640,
+        "p": {
+          "fast": 512,
+          "balanced": 640,
+          "accurate": 800
+        },
+        "tasks": [
+          "detection",
+          "classification",
+          "segmentation"
+        ]
+      },
+      {
+        "k": "frames",
+        "l": "Frames per clip",
+        "t": "select",
+        "o": [
+          8,
+          16,
+          32
+        ],
+        "d": 16,
+        "p": {
+          "fast": 8,
+          "balanced": 16,
+          "accurate": 32
+        },
+        "tasks": [
+          "video"
+        ]
+      },
+      {
+        "k": "maxlen",
+        "l": "Max text length",
+        "t": "select",
+        "o": [
+          128,
+          256,
+          512,
+          1024
+        ],
+        "d": 256,
+        "tasks": [
+          "text"
+        ]
+      },
+      {
+        "k": "aug",
+        "l": "Augmentation",
+        "t": "select",
+        "o": [
+          "none",
+          "light",
+          "standard",
+          "heavy"
+        ],
+        "d": "standard",
+        "tasks": [
+          "detection",
+          "classification",
+          "segmentation",
+          "video"
+        ]
+      },
+      {
+        "k": "wd",
+        "l": "Weight decay",
+        "t": "number",
+        "d": 0.0001,
+        "step": 0.0001,
+        "adv": 1
+      },
+      {
+        "k": "warmup",
+        "l": "Warm-up steps",
+        "t": "number",
+        "d": 300,
+        "min": 0,
+        "adv": 1
+      },
+      {
+        "k": "fp16",
+        "l": "Mixed precision (fp16)",
+        "t": "bool",
+        "d": true,
+        "adv": 1
+      },
+      {
+        "k": "freeze",
+        "l": "Freeze backbone",
+        "t": "bool",
+        "d": false,
+        "adv": 1
+      },
+      {
+        "k": "patience",
+        "l": "Early-stopping patience",
+        "t": "number",
+        "d": 10,
+        "min": 0,
+        "adv": 1
+      }
+    ]
+  },
+  {
+    "id": "ultra",
+    "name": "Ultralytics",
+    "license": "AGPL-3.0",
+    "tasks": [
+      "detection",
+      "segmentation",
+      "classification"
+    ],
+    "settings": [
+      {
+        "k": "epochs",
+        "l": "Epochs",
+        "t": "number",
+        "d": 100,
+        "min": 1,
+        "max": 1000,
+        "p": {
+          "fast": 30,
+          "balanced": 100,
+          "accurate": 200
+        }
+      },
+      {
+        "k": "batch",
+        "l": "Batch size",
+        "t": "number",
+        "d": 16,
+        "min": 1,
+        "max": 256
+      },
+      {
+        "k": "imgsz",
+        "l": "Image size",
+        "t": "select",
+        "o": [
+          512,
+          640,
+          800,
+          960,
+          1280
+        ],
+        "d": 640,
+        "p": {
+          "fast": 512,
+          "balanced": 640,
+          "accurate": 960
+        }
+      },
+      {
+        "k": "lr",
+        "l": "Initial learning rate",
+        "t": "number",
+        "d": 0.01,
+        "step": 0.001
+      },
+      {
+        "k": "mosaic",
+        "l": "Mosaic augmentation",
+        "t": "bool",
+        "d": true
+      },
+      {
+        "k": "optimizer",
+        "l": "Optimizer",
+        "t": "select",
+        "o": [
+          "auto",
+          "SGD",
+          "AdamW"
+        ],
+        "d": "auto",
+        "adv": 1
+      },
+      {
+        "k": "closeMosaic",
+        "l": "Turn off mosaic for last N epochs",
+        "t": "number",
+        "d": 10,
+        "adv": 1
+      },
+      {
+        "k": "patience",
+        "l": "Early-stopping patience",
+        "t": "number",
+        "d": 50,
+        "adv": 1
+      }
+    ]
+  },
+  {
+    "id": "mmdet",
+    "name": "MMDetection",
+    "license": "Apache-2.0",
+    "tasks": [
+      "detection"
+    ],
+    "settings": [
+      {
+        "k": "epochs",
+        "l": "Epochs",
+        "t": "number",
+        "d": 50,
+        "min": 1,
+        "p": {
+          "fast": 20,
+          "balanced": 50,
+          "accurate": 100
+        }
+      },
+      {
+        "k": "batch",
+        "l": "Batch size",
+        "t": "number",
+        "d": 8
+      },
+      {
+        "k": "lr",
+        "l": "Learning rate",
+        "t": "number",
+        "d": 0.001,
+        "step": 0.0001
+      },
+      {
+        "k": "imgsz",
+        "l": "Image size",
+        "t": "select",
+        "o": [
+          512,
+          640,
+          800
+        ],
+        "d": 640,
+        "p": {
+          "fast": 512,
+          "balanced": 640,
+          "accurate": 800
+        }
+      },
+      {
+        "k": "schedule",
+        "l": "LR schedule",
+        "t": "select",
+        "o": [
+          "step",
+          "cosine"
+        ],
+        "d": "cosine",
+        "adv": 1
+      }
+    ]
+  },
+  {
+    "id": "timm",
+    "name": "timm (PyTorch Image Models)",
+    "license": "Apache-2.0",
+    "tasks": [
+      "classification"
+    ],
+    "settings": [
+      {
+        "k": "epochs",
+        "l": "Epochs",
+        "t": "number",
+        "d": 30,
+        "p": {
+          "fast": 10,
+          "balanced": 30,
+          "accurate": 90
+        }
+      },
+      {
+        "k": "batch",
+        "l": "Batch size",
+        "t": "number",
+        "d": 64
+      },
+      {
+        "k": "lr",
+        "l": "Learning rate",
+        "t": "number",
+        "d": 0.0005,
+        "step": 0.0001
+      },
+      {
+        "k": "imgsz",
+        "l": "Image size",
+        "t": "select",
+        "o": [
+          224,
+          288,
+          384
+        ],
+        "d": 224,
+        "p": {
+          "fast": 224,
+          "balanced": 224,
+          "accurate": 384
+        }
+      },
+      {
+        "k": "mixup",
+        "l": "Mixup / CutMix",
+        "t": "bool",
+        "d": true
+      },
+      {
+        "k": "smoothing",
+        "l": "Label smoothing",
+        "t": "number",
+        "d": 0.1,
+        "step": 0.05,
+        "adv": 1
+      },
+      {
+        "k": "ema",
+        "l": "Model EMA",
+        "t": "bool",
+        "d": true,
+        "adv": 1
+      }
+    ]
+  },
+  {
+    "id": "ptv",
+    "name": "PyTorchVideo",
+    "license": "Apache-2.0",
+    "tasks": [
+      "video"
+    ],
+    "settings": [
+      {
+        "k": "epochs",
+        "l": "Epochs",
+        "t": "number",
+        "d": 30,
+        "p": {
+          "fast": 10,
+          "balanced": 30,
+          "accurate": 60
+        }
+      },
+      {
+        "k": "batch",
+        "l": "Batch size",
+        "t": "number",
+        "d": 8
+      },
+      {
+        "k": "frames",
+        "l": "Frames per clip",
+        "t": "select",
+        "o": [
+          8,
+          16,
+          32
+        ],
+        "d": 16,
+        "p": {
+          "fast": 8,
+          "balanced": 16,
+          "accurate": 32
+        }
+      },
+      {
+        "k": "stride",
+        "l": "Frame stride",
+        "t": "number",
+        "d": 4
+      },
+      {
+        "k": "lr",
+        "l": "Learning rate",
+        "t": "number",
+        "d": 0.001,
+        "step": 0.0001,
+        "adv": 1
+      }
+    ]
+  },
+  {
+    "id": "trl",
+    "name": "TRL + PEFT (LLM fine-tuning)",
+    "license": "Apache-2.0",
+    "tasks": [
+      "llm"
+    ],
+    "settings": [
+      {
+        "k": "method",
+        "l": "Method",
+        "t": "select",
+        "o": [
+          "LoRA",
+          "QLoRA",
+          "Full fine-tune"
+        ],
+        "d": "LoRA"
+      },
+      {
+        "k": "epochs",
+        "l": "Epochs",
+        "t": "number",
+        "d": 3,
+        "min": 1,
+        "max": 20,
+        "p": {
+          "fast": 1,
+          "balanced": 3,
+          "accurate": 5
+        }
+      },
+      {
+        "k": "lr",
+        "l": "Learning rate",
+        "t": "number",
+        "d": 0.0002,
+        "step": 0.00001
+      },
+      {
+        "k": "maxlen",
+        "l": "Max sequence length",
+        "t": "select",
+        "o": [
+          1024,
+          2048,
+          4096,
+          8192
+        ],
+        "d": 2048
+      },
+      {
+        "k": "loraR",
+        "l": "LoRA rank",
+        "t": "select",
+        "o": [
+          8,
+          16,
+          32,
+          64
+        ],
+        "d": 16,
+        "p": {
+          "fast": 8,
+          "balanced": 16,
+          "accurate": 64
+        }
+      },
+      {
+        "k": "batch",
+        "l": "Batch size",
+        "t": "number",
+        "d": 4,
+        "adv": 1
+      },
+      {
+        "k": "gc",
+        "l": "Gradient checkpointing",
+        "t": "bool",
+        "d": true,
+        "adv": 1
+      },
+      {
+        "k": "packing",
+        "l": "Sequence packing",
+        "t": "bool",
+        "d": true,
+        "adv": 1
+      }
+    ]
+  },
+  {
+    "id": "xgb",
+    "name": "XGBoost / LightGBM",
+    "license": "Apache-2.0 / MIT",
+    "tasks": [
+      "tabular"
+    ],
+    "settings": [
+      {
+        "k": "trees",
+        "l": "Number of trees",
+        "t": "number",
+        "d": 500,
+        "p": {
+          "fast": 200,
+          "balanced": 500,
+          "accurate": 2000
+        }
+      },
+      {
+        "k": "depth",
+        "l": "Max depth",
+        "t": "number",
+        "d": 6
+      },
+      {
+        "k": "lr",
+        "l": "Learning rate",
+        "t": "number",
+        "d": 0.05,
+        "step": 0.01
+      },
+      {
+        "k": "subsample",
+        "l": "Row subsample",
+        "t": "number",
+        "d": 0.8,
+        "step": 0.05,
+        "adv": 1
+      }
+    ]
+  },
+  {
+    "id": "byo",
+    "name": "Bring your own code",
+    "license": "Yours",
+    "tasks": [
+      "custom",
+      "detection",
+      "classification",
+      "segmentation",
+      "video",
+      "text",
+      "llm",
+      "tabular"
+    ],
+    "settings": [
+      {
+        "k": "image",
+        "l": "Docker image",
+        "t": "text",
+        "d": "python:3.12-slim"
+      },
+      {
+        "k": "entry",
+        "l": "Command",
+        "t": "text",
+        "d": "python train.py --data $DATA_DIR --out $OUTPUT_DIR"
+      },
+      {
+        "k": "epochs",
+        "l": "Epochs (passed as $EPOCHS)",
+        "t": "number",
+        "d": 20,
+        "p": {
+          "fast": 5,
+          "balanced": 20,
+          "accurate": 50
+        }
+      },
+      {
+        "k": "gpus",
+        "l": "GPUs",
+        "t": "number",
+        "d": 1,
+        "min": 0,
+        "max": 8
+      },
+      {
+        "k": "env",
+        "l": "Extra environment variables",
+        "t": "text",
+        "d": "",
+        "adv": 1
+      }
+    ]
+  }
+]

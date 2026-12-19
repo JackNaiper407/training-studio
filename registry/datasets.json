@@ -1,0 +1,99 @@
+[
+  {
+    "id": "smoking",
+    "name": "smoking-v3",
+    "task": "detection",
+    "format": "COCO JSON",
+    "size": 2140,
+    "classes": {
+      "cigarette": 1320,
+      "smoking": 1610
+    },
+    "split": [
+      70,
+      20,
+      10
+    ],
+    "license": "CC BY 4.0",
+    "lic": "green",
+    "source": "Roboflow Universe + own frames"
+  },
+  {
+    "id": "cctv",
+    "name": "factory-cctv-frames",
+    "task": "detection",
+    "format": "COCO JSON",
+    "size": 640,
+    "classes": {
+      "cigarette": 210,
+      "smoking": 180,
+      "vape": 38
+    },
+    "split": [
+      70,
+      20,
+      10
+    ],
+    "license": "Own data",
+    "lic": "green",
+    "source": "Your cameras"
+  },
+  {
+    "id": "smokeres",
+    "name": "smoking-research-set",
+    "task": "detection",
+    "format": "YOLO txt",
+    "size": 5200,
+    "classes": {
+      "cigarette": 4100,
+      "smoking": 3900
+    },
+    "split": [
+      80,
+      10,
+      10
+    ],
+    "license": "CC BY-NC 4.0",
+    "lic": "red",
+    "source": "Academic download"
+  },
+  {
+    "id": "tickets",
+    "name": "support-tickets-2026",
+    "task": "text",
+    "format": "CSV (text,label)",
+    "size": 18400,
+    "classes": {
+      "billing": 5200,
+      "bug": 6100,
+      "feature request": 3900,
+      "account": 3200
+    },
+    "split": [
+      80,
+      10,
+      10
+    ],
+    "license": "Own data",
+    "lic": "green",
+    "source": "Helpdesk export"
+  },
+  {
+    "id": "chat",
+    "name": "support-chat-pairs",
+    "task": "llm",
+    "format": "Chat JSONL",
+    "size": 6000,
+    "classes": {
+      "conversations": 6000
+    },
+    "split": [
+      90,
+      10,
+      0
+    ],
+    "license": "Own data",
+    "lic": "green",
+    "source": "Reviewed transcripts"
+  }
+]

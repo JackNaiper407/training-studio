@@ -1,0 +1,239 @@
+# Training Studio: project context for Claude Code
+
+This file is the full context from the planning session where this project was designed. Read it fully before doing any work. Then follow the **Build plan** one step at a time, and stop for review after each step.
+
+---
+
+## 1. What we're building
+
+A **desktop-first app (later also a web app) for training and evaluating machine-learning models of any type**, with a UI. The first real use case is **detecting smoking in videos** (CCTV-style footage).
+
+Core goals, in the owner's words:
+- "Train any model on any topic and evaluate it."
+- "Licensed / non-licensed or any other type": no model is blocked because of its license.
+- "Dynamic and flexible so we have all the options": models, tasks, frameworks and compute backends are plug-ins, never hard-coded.
+- Open-source tooling, so there are no license fees. The owner wants to be able to use trained models in **private / commercial products**.
+
+---
+
+## 2. Decisions made (and why)
+
+| # | Decision | Reason |
+|---|---|---|
+| D1 | **Plug-in architecture driven by a registry** (tasks, framework plug-ins, models, compute adapters). The UI is generated from registry data. | "Any model" can't be hard-coded. New things are added as registry entries plus small Python classes. |
+| D2 | **Three levels of model support:** (1) built-in tasks via Hugging Face `transformers`; (2) framework plug-ins (Ultralytics, MMDetection, timm, PyTorchVideo, TRL/PEFT, XGBoost/LightGBM); (3) **bring your own code** (script or Docker image). | Level 3 makes it truly "any model". Levels 1–2 get rich evaluation screens. |
+| D3 | **License tracking, not license blocking.** Every model and dataset has a license class. Trained models **inherit the worst class** of their model and dataset. Export of a non-green model needs an "I understand" confirmation. | Training anything is fine for research. Risk only appears when shipping, so warn there. |
+| D4 | **Compute is pluggable:** own GPU machine (worker agent), cloud + Kubernetes via **SkyPilot**, **Kaggle** (API-pushed notebooks), **Colab as manual only** (generate a notebook the user runs by hand). | Flexibility, from free to large GPUs. Colab's free tier disallows remote control, so it isn't automated. |
+| D5 | **Same job spec everywhere:** a container image + config + dataset location. Shared storage for data and artifacts, and one MLflow server for all runs. | A run behaves the same on any backend, and Compare works across backends. |
+| D6 | **Build the UI as a web app and wrap it with Tauri for desktop.** Backend in Python (FastAPI). The UI talks to the backend **only through the API**. | One codebase gives desktop now and web later with no rewrite. Native toolkits (PyQt is GPL) would force a rewrite and bring license issues. |
+| D7 | **Config-driven:** every run is a YAML config. The UI produces configs, and the CLI can run them: `studio train config.yaml`. | Reproducible, scriptable, and the UI is optional. |
+| D8 | **Default commercial-safe detector for the smoking use case: RT-DETRv2 (Apache-2.0)** via `transformers`, with **D-FINE** (Apache-2.0) as the alternative. Ultralytics YOLO is supported but flagged **AGPL-3.0** (yellow). | Ultralytics states that trained models are AGPL by default, and that its enterprise license is needed even for internal business tools. |
+| D9 | **Build narrow first:** v1 = local GPU + Kaggle, object detection + image classification. Other tasks and backends come later as plug-ins. | A platform designed for everything at once usually never ships. |
+
+---
+
+## 3. Architecture
+
+```
+ ┌──────────────────────────────────────────┐
+ │ UI: React + TypeScript (Vite)            │  desktop: wrapped with Tauri
+ │ screens generated from registry data     │  web: same build served by backend
+ └───────────────────┬──────────────────────┘
+                     │ HTTP/JSON + WebSocket/SSE (live progress)
+ ┌───────────────────▼──────────────────────┐
+ │ Backend API: FastAPI (Python)            │
+ │  - projects, datasets, registry, runs    │
+ │  - license resolution, estimates         │
+ │  - job queue (Redis + worker, or a       │
+ │    simple SQLite-backed queue for v1)    │
+ └───────┬──────────────────────┬───────────┘
+         │ job spec             │ metrics / artifacts
+ ┌───────▼────────────┐  ┌──────▼─────────────────────┐
+ │ Compute adapters   │  │ MLflow tracking server      │
+ │  local worker      │  │ storage: local disk → MinIO │
+ │  kaggle (API push) │  └─────────────────────────────┘
+ │  skypilot (cloud)  │
+ │  k8s, colab(manual)│
+ └───────┬────────────┘
+         │ runs
+ ┌───────▼─────────────────────────────────┐
+ │ Training runner (same code everywhere)  │
+ │  loads config → framework plug-in →     │
+ │  train → evaluate → log to MLflow       │
+ └─────────────────────────────────────────┘
+```
+
+**Rules:**
+- The UI never does work itself. It only calls the API.
+- The training runner must run standalone from a config, with no backend needed. That's how it runs on Kaggle, Colab and in the cloud.
+- Each plug-in = a registry entry (data) + a Python class (behaviour).
+
+---
+
+## 4. Plug-in registry spec
+
+The JSON files in `registry/` are exported from the prototype and are the starting data. Schemas (move these to Pydantic models in `backend/`):
+
+### Task (`registry/tasks.json`)
+```json
+{"id":"detection","name":"Object detection","formats":["COCO JSON","YOLO txt","Pascal VOC"],
+ "metrics":["mAP50","mAP50-95","Precision","Recall"],"kind":"vision"}
+```
+`kind` ∈ `vision | video | text | llm | tabular | custom`. It drives which evaluation views and "Try it" inputs are shown.
+
+### Framework plug-in (`registry/plugins.json`)
+```json
+{"id":"hf","name":"Hugging Face Transformers","license":"Apache-2.0",
+ "tasks":["detection","classification"],
+ "settings":[{"k":"epochs","l":"Epochs","t":"number","d":40,"min":1,"max":500,
+              "p":{"fast":15,"balanced":40,"accurate":80}},
+             {"k":"imgsz","l":"Image size","t":"select","o":[512,640,800,960],"d":640,"tasks":["detection"]},
+             {"k":"fp16","l":"Mixed precision","t":"bool","d":true,"adv":1}]}
+```
+Setting fields: `k` key, `l` label, `t` type (`number|select|bool|text`), `d` default, `o` options, `min`/`max`/`step`, `p` preset values (`fast|balanced|accurate`), `tasks` (limit to these tasks), `adv` (advanced section). **The UI builds the settings form from this.** Python side: `class FrameworkPlugin` with `validate(config)`, `train(config, data, out, logger)`, `evaluate(...)`, `predict(...)`, `export(format)`.
+
+### Model (`registry/models.json`)
+```json
+{"id":"rtdetr18","name":"RT-DETRv2 r18","ref":"PekingU/rtdetr_v2_r18vd","task":"detection","plugin":"hf",
+ "source":"Recommended","lic":"green","license":"Apache-2.0","params":20,"vram":9,"speed":4,"acc":0.80,"pre":"COCO"}
+```
+`lic` ∈ `green` (permissive) · `grey` (unknown) · `yellow` (copyleft / custom terms, e.g. AGPL, Llama, Gemma) · `red` (non-commercial). `params` in millions, `vram` = GB at default settings, `speed` 1–5, `acc` 0–1 are **indicative sample values in the prototype**. In the real app, read the license, size and task from Hugging Face model card metadata where possible, and keep curated values for "Recommended".
+
+### Compute adapter (`registry/adapters.json`) and compute instances (`registry/compute.json`)
+Adapter = a backend type with its config fields (rendered as the "Add backend" form). Instance = a configured backend (`vram`, relative `speed`, `cost` per hour, `manual` flag). `registry/gpus.json` maps GPU name → `[vram_gb, relative_speed, usd_per_hour]` (sample values). **Credentials are never entered in the UI.** They're configured on the machine running the backend (env vars or config files).
+
+### Datasets and projects
+See `registry/datasets.json` and `registry/projects.json`. A dataset has a task, format, size, class counts, split `[train, val, test]`, a license and `lic`.
+
+### License rules
+- Severity order: `green(0) < grey(1) < yellow(2) < red(3)`.
+- Run / trained model class = `max(model.lic, dataset.lic)`.
+- Training is never blocked. Export of any class above green needs explicit confirmation. Export bundles carry the license notices.
+- Model picker filters: any · commercial-safe only · no copyleft/non-commercial.
+
+---
+
+## 5. UI screens (see `prototype/index.html`)
+
+The prototype is a working, clickable single-file mock with simulated training. **Use it as the UX reference**, not as production code. Open it in a browser.
+
+Sidebar: **Data · Train · Runs · Evaluate · Compare · Try it · Export · Compute · Plug-in registry**, with a project switcher in the top bar.
+
+- **Data:** dataset stats, class balance bars, split, license badge, automatic warnings (imbalance >3×, <500 examples, non-commercial license), import form.
+- **Train:** task → dataset (filtered by task) → model picker → compute → presets + generated settings form (basic/advanced) → estimates (time, GPU memory vs available, cost, resulting license) → inline warnings → "View config" (YAML) → Start. A bake-off trains extra ticked models on 20% of the data.
+- **Model picker:** tabs Recommended / Hugging Face Hub / Framework catalogs / My models / All / Import. Search, license filter, "fits on selected compute" filter, sort. A "Help me choose" wizard (where it runs, speed vs accuracy, commercial use) recommends the top 3.
+- **Runs:** status, progress, live loss sparkline, compute, license, Stop / Resume / Evaluate / Duplicate.
+- **Evaluate:** metric cards (from task metrics), per-class bars, confusion matrix, gallery of mistakes. Evaluation always uses the held-out test split.
+- **Compare:** tick runs → metric bars side by side, with differing settings highlighted.
+- **Try it:** upload an image or video (or text for text/LLM tasks) and run the model. For video, a timeline of detected segments.
+- **Export:** format by task kind (ONNX, TensorRT, OpenVINO, TorchScript, HF folder; LLM: merged weights, LoRA adapter, GGUF), a license check with confirmation, and the CLI command shown.
+- **Compute:** backend cards (GPU memory, speed, cost, status) and an "Add backend" form generated from the adapter fields.
+- **Plug-in registry:** counts, add entries as JSON with validation, explanation of how each entry is used.
+
+UI stack decided: **React + TypeScript, Tailwind + shadcn/ui, ECharts (charts), TanStack Query, Tauri** (all MIT/Apache).
+
+---
+
+## 6. Tech stack (all permissive licenses unless noted)
+
+| Area | Choice |
+|---|---|
+| Training core | PyTorch, Hugging Face `transformers` + `datasets` + `accelerate` (Apache-2.0) |
+| Detection metrics | `torchmetrics` MeanAveragePrecision (needs `torchvision` + `pycocotools`) |
+| Augmentation | `albumentations` (MIT) |
+| Video I/O | OpenCV (Apache-2.0) |
+| LLM fine-tuning | TRL + PEFT (Apache-2.0) |
+| Tracking | MLflow (Apache-2.0) |
+| Hyperparameter search (later) | Optuna (MIT) |
+| Data versioning (later) | DVC (Apache-2.0) |
+| Configs | YAML + Pydantic (Hydra optional) |
+| Backend | FastAPI (MIT) |
+| Cloud compute | SkyPilot (Apache-2.0) |
+| Labeling (external) | CVAT, Label Studio |
+| Deployment format | ONNX + ONNX Runtime (MIT) |
+| Desktop shell | Tauri (MIT/Apache-2.0) |
+| Optional plug-ins with restrictive licenses | Ultralytics (**AGPL-3.0**): mark it yellow and keep it in an optional dependency group |
+
+---
+
+## 7. Verified facts and gotchas (from the session)
+
+- **Working reference:** `notebooks/smoking_detector_training.ipynb` fine-tunes RT-DETRv2 on a COCO-format dataset with the HF `Trainer`, evaluates mAP with torchmetrics, and runs video inference with temporal smoothing (a smoking event needs ≥5 hits in the last 10 checked frames). The whole pipeline was tested end-to-end on synthetic data in a CPU sandbox; it hasn't been trained on real data yet. **Port this logic into the `hf` detection plug-in.**
+- Checkpoints: `PekingU/rtdetr_v2_r18vd` (also r50vd), `ustc-community/dfine-small-coco` / `dfine-medium-coco`. Load with `AutoModelForObjectDetection.from_pretrained(ckpt, id2label=..., label2id=..., ignore_mismatched_sizes=True)` and `AutoImageProcessor`.
+- **Gotcha:** with a recent `transformers` (5.x), `load_best_model_at_end=True` produced missing/unexpected-key warnings when the Trainer reloaded the best checkpoint. Fix used: set `metric_for_best_model="eval_loss"` **without** `load_best_model_at_end`, then `from_pretrained(trainer.state.best_model_checkpoint)` and save that.
+- Use `prediction_loss_only=True` and `remove_unused_columns=False` for detection training. The collate function stacks `pixel_values` and keeps `labels` as a list.
+- Roboflow COCO exports add an empty "parent" category. Build the label map only from categories that actually have annotations.
+- `torchmetrics.detection.MeanAveragePrecision` fails to import without `torchvision`.
+- **Kaggle:** about 30 GPU hours per week per user, plus per-session time limits, so long jobs need checkpoint + auto-resume. **Colab free tier:** remote control (SSH, remote desktop) is disallowed and such runtimes may be terminated, so Colab stays a manual "copy this notebook" path. **Hugging Face AutoTrain** is no longer maintained, so don't build on it.
+- **Dataset licenses matter as much as model licenses:** CC BY 4.0 and CC0 are OK commercially (with attribution); CC BY-NC is not.
+- Some Hub models are non-commercial (for example, entries in the registry such as VideoMAE, ConvNeXt V2 and SegFormer are marked red). **Verify every license on the model card before marking it green.** The prototype values are a starting point, not legal advice.
+
+---
+
+## 8. Proposed folder structure
+
+```
+training-studio/
+  CLAUDE.md                 ← this file
+  registry/                 ← JSON registry (seed data from the prototype)
+  prototype/index.html      ← clickable UX reference (single file)
+  notebooks/                ← working RT-DETRv2 notebook (reference implementation)
+  backend/                  ← FastAPI app (api/, core/, db/, queue/)
+  plugins/
+    frameworks/             ← hf/, ultralytics/, timm/, trl/, xgb/, byo/
+    compute/                ← local/, kaggle/, skypilot/, k8s/, colab/
+  runner/                   ← standalone training runner (`studio train config.yaml`)
+  ui/                       ← React + TS app (later wrapped by Tauri)
+  configs/examples/         ← sample run configs
+  docs/                     ← design notes, ADRs
+  tests/
+```
+
+---
+
+## 9. Build plan (do one step at a time; stop for review after each)
+
+**Step 0: Environment check.** Confirm Python 3.11/3.12, Node 20+, Git, `nvidia-smi`, and that CUDA works with PyTorch. Create a venv, `pyproject.toml` (uv or pip), `.gitignore`. Don't install restrictive-license packages by default.
+*Done when:* `python -c "import torch; print(torch.cuda.is_available())"` prints True (or CPU is confirmed as acceptable).
+
+**Step 1: Registry + config models.** Pydantic models for every registry type, a loader for `registry/*.json`, validation (unknown task or plug-in references, bad license class), license resolution (`worst()`), and a YAML run-config schema.
+*Done when:* unit tests load the shipped registry and reject broken entries.
+
+**Step 2: Standalone runner + HF detection plug-in.** `studio train config.yaml` runs end-to-end, porting the notebook: COCO loader, augmentations, Trainer, best-checkpoint reload, mAP evaluation on the test split, MLflow logging, saving the model and an `eval.json`.
+*Done when:* it trains on a small real smoking dataset on the local GPU and reports mAP50.
+
+**Step 3: Video inference + export.** `studio predict` on images/videos (boxes, smoothing, time segments as JSON) and `studio export --format onnx`, with a license check.
+*Done when:* an annotated video, a segments JSON and an ONNX model come out of a trained run.
+
+**Step 4: Backend API.** FastAPI endpoints for projects, datasets, registry (read + add), runs (create, list, stop, resume, logs), evaluate, compare, export, plus estimates (time, VRAM, cost). A job queue with a **local worker** compute adapter. Live progress over SSE or WebSocket.
+*Done when:* a run started via the API trains on the local GPU and streams progress.
+
+**Step 5: UI.** React app reproducing the prototype screens against the real API: Train and Runs first, then Data, Evaluate, Compare, Try it, Export, Compute, Registry. Forms are generated from plug-in settings schemas.
+*Done when:* the full smoking workflow works from the UI.
+
+**Step 6: Second task + Kaggle adapter.** Image classification (HF + timm). A Kaggle compute adapter (push a kernel via the Kaggle API, poll it, collect artifacts, auto-resume across sessions). Colab "generate notebook" path.
+
+**Step 7: Tauri desktop wrap.** Package the UI; the backend runs locally (separate Python process or Docker for v1).
+
+**Later:** bring-your-own-code runner (Docker), SkyPilot cloud adapter + budgets, Ultralytics plug-in (optional, AGPL-flagged), video action recognition, text classification, LLM fine-tuning (TRL/PEFT, LoRA/QLoRA), tabular, Optuna search, bake-off, model-card license auto-detection, multi-user web deployment.
+
+---
+
+## 10. Working conventions for Claude Code
+
+- One build step at a time. Show the plan for the step, implement it, run the tests, summarize, then **stop and wait for review**.
+- Write tests with each step. Train the smoking detector end-to-end as early as possible (Step 2).
+- Commit after each working step with a clear message. Never commit datasets, model weights, `.env` or credentials.
+- Keep the default install commercial-safe. Put AGPL/GPL/non-commercial dependencies in optional extras and mark them in the registry.
+- Never hard-code lists of models, tasks or backends in UI or API code. Add to the registry instead.
+- Never put credentials in the UI, configs or the repo. Read them from env vars or local config on the machine.
+- When unsure about a model's or dataset's license, mark it `grey` and say so.
+
+---
+
+## 11. Open questions for the owner
+
+1. Which machine will run development and training (GPU model, OS)?
+2. Who will use the app: just the owner, a team, or customers? This affects logins and multi-user features.
+3. Where will trained models run in production: server GPU, CPU, or edge devices (cameras, Jetson)? This affects the export targets.
+4. Which dataset will be used first for the smoking detector, and what's its license?
