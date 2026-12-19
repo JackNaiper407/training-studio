@@ -19,12 +19,12 @@ kaggle.json
 credentials*.json
 
 # Data, models and run outputs: too big for Git (use HF private repos / DVC later)
-data/
-datasets/
-runs/
-exports/
-mlruns/
-mlartifacts/
+/data/
+/datasets/
+/runs/
+/exports/
+/mlruns/
+/mlartifacts/
 *.pt
 *.pth
 *.safetensors

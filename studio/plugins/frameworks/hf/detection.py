@@ -239,7 +239,9 @@ def evaluate(ctx: RunContext, model_dir: Path, split: str) -> dict[str, Any]:
 
     data = load_split(ctx.data_root, split)
     # Map this split's categories to the model's classes by name (ids can differ between exports).
-    cat_to_label = {c["id"]: by_name[c["name"]] for c in data.categories if c["name"] in by_name}
+    # Only categories with boxes count: Roboflow's empty parent category may share a class's name.
+    used = {a["category_id"] for anns in data.annotations.values() for a in anns}
+    cat_to_label = {c["id"]: by_name[c["name"]] for c in data.categories if c["name"] in by_name and c["id"] in used}
     scorer = DetectionScorer(names)
 
     batch = max(1, int(ctx.settings.get("batch", 8)))

@@ -12,7 +12,7 @@ def test_summary_of_a_roboflow_style_export(coco_dataset):
     assert s.splits["train"]["images"] == 6
     assert s.splits["train"]["empty"] == 1                  # the hard-negative image
     assert list(s.classes) == ["cigarette", "smoking"]      # parent category dropped
-    assert s.dropped_categories == ["smoking-parent"]
+    assert s.dropped_categories == ["smoking-parent (id 0)"]
     assert any("500+" in w for w in s.warnings)             # tiny dataset warning
 
 

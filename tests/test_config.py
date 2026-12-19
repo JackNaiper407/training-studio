@@ -138,8 +138,12 @@ def test_inline_model_without_license_is_grey(reg):
 
 # ------------------------------------------------------------------ other
 def test_missing_data_path_is_a_warning_not_an_error(reg):
-    run = resolve(reg, data_path=None)
+    run = resolve(reg, dataset="cctv", data_path=None)   # a registry dataset with no path of its own
     assert any("data_path" in w for w in run.warnings)
+
+
+def test_registry_dataset_path_is_used_when_config_has_none(reg):
+    assert resolve(reg, data_path=None).dataset.path == "data/smoking"
 
 
 def test_manual_compute_warns(reg):

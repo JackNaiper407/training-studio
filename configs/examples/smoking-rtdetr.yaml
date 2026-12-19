@@ -1,4 +1,4 @@
-# Smoking detector: RT-DETRv2 r18 (Apache-2.0) on smoking-v3 (CC BY 4.0).
+# Smoking detector: RT-DETRv2 r18 (Apache-2.0) on Smoking Detection by comvis-24phc (CC BY 4.0, Roboflow Universe).
 # Check it:  uv run studio config check configs/examples/smoking-rtdetr.yaml
 # Train it:  uv run studio train configs/examples/smoking-rtdetr.yaml
 version: 1

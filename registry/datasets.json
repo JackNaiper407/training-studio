@@ -1,22 +1,24 @@
 [
   {
     "id": "smoking",
-    "name": "smoking-v3",
+    "name": "Smoking Detection (comvis-24phc) v1",
     "task": "detection",
     "format": "COCO JSON",
-    "size": 2140,
+    "size": 1118,
     "classes": {
-      "cigarette": 1320,
-      "smoking": 1610
+      "cigarette": 447,
+      "not_smoking": 461,
+      "smoking": 449
     },
     "split": [
-      70,
-      20,
+      80,
+      10,
       10
     ],
     "license": "CC BY 4.0",
     "lic": "green",
-    "source": "Roboflow Universe + own frames"
+    "source": "Roboflow Universe: https://universe.roboflow.com/comvis-24phc/smoking-detection-2u2xj",
+    "path": "data/smoking"
   },
   {
     "id": "cctv",
