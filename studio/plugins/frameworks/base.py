@@ -49,3 +49,16 @@ class Framework(ABC):
     def evaluate(self, ctx: RunContext, model_dir: Path, split: str) -> dict[str, Any]:
         """Score a trained model on `split`. Returns {"metrics": {name: value}, ...}; metric names follow the task's
         `metrics` list in registry/tasks.json so the Evaluate and Compare screens can show them."""
+
+    def detector(self, model_dir: Path, task: str, device: str):
+        """A ready-to-run studio.inference.base.Detector for a trained model (detection tasks)."""
+        raise NotImplementedError(f"The '{self.entry.name}' plug-in can't run '{task}' models yet.")
+
+    def export_formats(self, task: str) -> list[str]:
+        """Formats `studio export` can write for this task, e.g. ["onnx"]."""
+        return []
+
+    def export(self, model_dir: Path, task: str, fmt: str, out_dir: Path, log: Callable[[str], None] = print
+               ) -> dict[str, Any]:
+        """Write the model in format `fmt` to `out_dir`; return metadata about it."""
+        raise NotImplementedError(f"The '{self.entry.name}' plug-in can't export '{task}' models to {fmt} yet.")

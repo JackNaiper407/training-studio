@@ -6,12 +6,15 @@
     studio data check FOLDER          check a COCO dataset folder (splits, classes, missing files)
     studio train FILE                 train + evaluate a run config on this machine
     studio train --resume RUN_FOLDER  continue a run that stopped partway (power cut, crash, Ctrl+C)
+    studio predict MODEL --input F    run a trained model on an image, a folder of images or a video
+    studio export RUN --format onnx   export a trained model for deployment (license-checked)
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from studio.core.config import ConfigError, load_run_config, resolve_run
 from studio.core.licenses import DESCRIPTION
@@ -126,6 +129,64 @@ def cmd_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_predict(args: argparse.Namespace) -> int:
+    from studio.inference.models import ModelNotFound, load_model, predict
+    from studio.plugins.frameworks import PluginNotAvailable
+
+    alert = None
+    if args.alert is not None:
+        alert = [c.strip() for c in args.alert.split(",") if c.strip()]
+    try:
+        model = load_model(args.model, args.device)
+        print(f"Model : {model.detector.source}")
+        what, out, summary = predict(model, args.input, args.out, args.conf, args.rate, args.window, args.min_hits,
+                                     alert)
+    except (ModelNotFound, PluginNotAvailable, FileNotFoundError, ValueError, NotImplementedError,
+            RuntimeError) as e:
+        return _print_problems("Can't predict", [str(e)])
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        return 130
+
+    if what == "images":
+        imgs = summary["images"]
+        flagged = sum(1 for i in imgs if i["alert"])
+        print(f"\n{len(imgs)} image(s), {flagged} with an alert class ({', '.join(summary['alert_classes'] or ['any'])}):")
+        for i in imgs[:20]:
+            found = ", ".join(f"{d['label']} {d['score']:.2f}" for d in i["detections"]) or "nothing"
+            print(f"  {Path(i['file']).name}: {found}")
+        if len(imgs) > 20:
+            print(f"  ... {len(imgs) - 20} more in detections.json")
+    else:
+        v, alerts = summary["video"], summary["alerts"]
+        print(f"\nVideo: {v['duration_time']} ({v['frames']} frames, {summary['settings']['frames_checked']} checked)")
+        print(f"Alerts ({', '.join(summary['alert_classes'])}): {len(alerts)} segment(s)")
+        for s in alerts:
+            print(f"  {s['start_time']} -> {s['end_time']}  ({s['duration']:.1f} s, peak score {s['peak_score']:.2f})")
+    print(f"Saved to: {out}")
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    from studio.inference.models import LicenseConfirmationNeeded, ModelNotFound, export_model
+    from studio.plugins.frameworks import PluginNotAvailable
+
+    try:
+        out, meta = export_model(args.run, args.format, args.out, args.accept_license)
+    except LicenseConfirmationNeeded as e:
+        print(f"Export needs your confirmation.\n\n{e}", file=sys.stderr)
+        return 2
+    except (ModelNotFound, PluginNotAvailable, NotImplementedError, FileExistsError, RuntimeError) as e:
+        return _print_problems("Can't export", [str(e)])
+    print(f"Exported: {out}")
+    print(f"  input size  : {meta['image_size'][1]}x{meta['image_size'][0]}, classes: {', '.join(meta['labels'])}")
+    how = "" if meta.get("check", "exact") == "exact" else f", compared by {meta['check']}"
+    print(f"  check       : same outputs as PyTorch (largest difference {meta['max_difference_vs_pytorch']:.1e}{how})")
+    print(f"  license     : {meta['license_class']} ({DESCRIPTION.get(meta['license_class'], '')}); see LICENSE-NOTE.txt")
+    print(f"Try it: studio predict {out} --input <image or video>")
+    return 0
+
+
 def _fmt(v) -> str:
     return " n/a" if v is None else f"{v:.2f}"
 
@@ -158,6 +219,29 @@ def build_parser() -> argparse.ArgumentParser:
                     help="continue a run that stopped partway, from its last complete checkpoint")
     tr.add_argument("--registry", help="registry folder (default: the repo's registry/)")
     tr.set_defaults(func=cmd_train)
+
+    pr = sub.add_parser("predict", help="run a trained model on an image, a folder of images or a video")
+    pr.add_argument("model", help="a run folder (runs/...) or an ONNX bundle folder (.../export/onnx)")
+    pr.add_argument("--input", "-i", required=True, help="image, folder of images, or video")
+    pr.add_argument("--out", "-o", help="output folder (default: <run>/predictions/<input>-<time>)")
+    pr.add_argument("--conf", type=float, default=0.5, help="minimum score for a detection (default 0.5)")
+    pr.add_argument("--rate", type=float, default=5.0, help="video: frames checked per second (default 5)")
+    pr.add_argument("--window", type=int, default=10, help="video: smoothing window, in checked frames (default 10)")
+    pr.add_argument("--min-hits", type=int, default=5,
+                    help="video: an alert needs this many hits within the window (default 5)")
+    pr.add_argument("--alert", help="comma-separated classes that raise an alert (default: from the dataset, "
+                                    "else all)")
+    pr.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"],
+                    help="for run folders (default auto)")
+    pr.set_defaults(func=cmd_predict)
+
+    ex = sub.add_parser("export", help="export a trained model for deployment")
+    ex.add_argument("run", help="the run folder (runs/<name>-<date>-<time>)")
+    ex.add_argument("--format", "-f", default="onnx", help="export format (default onnx)")
+    ex.add_argument("--out", "-o", help="output folder (default: <run>/export/<format>)")
+    ex.add_argument("--accept-license", action="store_true",
+                    help="confirm you accept the license terms of a model that isn't green")
+    ex.set_defaults(func=cmd_export)
     return parser
 
 

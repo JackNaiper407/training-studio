@@ -22,6 +22,7 @@ credentials*.json
 /data/
 /datasets/
 /runs/
+/predictions/
 /exports/
 /mlruns/
 /mlartifacts/

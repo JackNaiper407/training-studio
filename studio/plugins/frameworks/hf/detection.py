@@ -20,6 +20,7 @@ from PIL import Image
 
 from studio.data.coco import CocoSplit, LabelMap, build_label_map, load_split, take_subset
 from studio.eval.detection import DetectionScorer
+from studio.inference.base import Detection, Detector
 from studio.plugins.frameworks.base import RunContext, TrainResult
 from studio.runner.resume import checkpoint_step
 
@@ -278,3 +279,124 @@ def evaluate(ctx: RunContext, model_dir: Path, split: str) -> dict[str, Any]:
     result = scorer.compute()
     result["split"] = split
     return result
+
+
+# --------------------------------------------------------------------------- prediction
+class HFDetector(Detector):
+    """A trained run's model, run with PyTorch on cuda / mps / cpu."""
+
+    def __init__(self, model_dir: Path, device: str):
+        from transformers import AutoImageProcessor, AutoModelForObjectDetection
+
+        self.device = device
+        self.model = AutoModelForObjectDetection.from_pretrained(model_dir).to(device).eval()
+        self.processor = AutoImageProcessor.from_pretrained(model_dir)
+        self.labels = [self.model.config.id2label[i] for i in range(len(self.model.config.id2label))]
+        self.source = f"{model_dir} (PyTorch, {device})"
+
+    @torch.no_grad()
+    def detect(self, images: list[np.ndarray], threshold: float = 0.5) -> list[list[Detection]]:
+        if not images:
+            return []
+        inputs = self.processor(images=images, return_tensors="pt").to(self.device)
+        out = self.model(**inputs)
+        sizes = [(img.shape[0], img.shape[1]) for img in images]
+        results = self.processor.post_process_object_detection(out, threshold=threshold, target_sizes=sizes)
+        dets = []
+        for r in results:
+            one = [Detection(self.labels[int(l)], float(s), tuple(float(v) for v in b))
+                   for s, l, b in zip(r["scores"].cpu(), r["labels"].cpu(), r["boxes"].cpu())]
+            dets.append(sorted(one, key=lambda d: -d.score))
+        return dets
+
+
+# --------------------------------------------------------------------------- export
+ONNX_OPSET = 17
+
+
+def export_onnx(model_dir: Path, out_dir: Path, log=print) -> dict[str, Any]:
+    """Write model.onnx and the preprocessing settings to `out_dir`, check ONNX Runtime gives the same outputs as
+    PyTorch, and return the bundle's metadata (without labels/license, which the caller adds)."""
+    import warnings
+
+    import onnxruntime as ort
+    from transformers import AutoImageProcessor, AutoModelForObjectDetection
+
+    from studio.inference.onnx_detector import POSTPROCESS
+
+    processor = AutoImageProcessor.from_pretrained(model_dir)
+    if not type(processor).__name__.startswith("RTDetrImageProcessor"):
+        raise NotImplementedError(f"ONNX export supports the RT-DETR / D-FINE model family so far; this model uses "
+                                  f"{type(processor).__name__}.")
+    if getattr(processor, "do_pad", False):
+        raise NotImplementedError("ONNX export doesn't support image processors that pad images yet.")
+    size = processor.size
+    if not (getattr(size, "height", None) and getattr(size, "width", None)):
+        raise NotImplementedError(f"ONNX export needs a fixed input size; the processor has {size}.")
+    image_size = [int(size.height), int(size.width)]
+
+    model = AutoModelForObjectDetection.from_pretrained(model_dir).eval()
+
+    class Outputs(torch.nn.Module):  # plain tensors in, plain tensors out
+        def __init__(self, m):
+            super().__init__()
+            self.m = m
+
+        def forward(self, pixel_values):
+            o = self.m(pixel_values=pixel_values)
+            return o.logits, o.pred_boxes
+
+    wrapped = Outputs(model).eval()
+    example = torch.rand(1, 3, *image_size)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / "model.onnx"
+    exporter = None
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the tracer warns about every Python `if` on tensor shapes
+        try:
+            torch.onnx.export(wrapped, (example,), str(path), input_names=["pixel_values"],
+                              output_names=["logits", "pred_boxes"], opset_version=ONNX_OPSET, dynamo=False,
+                              dynamic_axes={"pixel_values": {0: "batch"}, "logits": {0: "batch"},
+                                            "pred_boxes": {0: "batch"}})
+            exporter = "torchscript"
+        except Exception as first:  # the older exporter may disappear from PyTorch; the newer one is the fallback
+            log(f"TorchScript ONNX exporter failed ({type(first).__name__}); trying the dynamo exporter ...")
+            torch.onnx.export(wrapped, (example,), str(path), input_names=["pixel_values"],
+                              output_names=["logits", "pred_boxes"], dynamo=True,
+                              dynamic_shapes=({0: torch.export.Dim("batch", min=1, max=64)},))
+            exporter = "dynamo"
+
+    # Same outputs? Check on a batch of 2, which also proves the batch size isn't fixed.
+    check = torch.rand(2, 3, *image_size)
+    with torch.no_grad():
+        ref_logits, ref_boxes = wrapped(check)
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    got_logits, got_boxes = session.run(["logits", "pred_boxes"], {"pixel_values": check.numpy()})
+    diff = float(max(np.abs(got_logits - ref_logits.numpy()).max(), np.abs(got_boxes - ref_boxes.numpy()).max()))
+    check_kind = "exact"
+    if diff > 1e-3:
+        # A barely trained model can have candidates with exactly equal scores; then which ones the encoder keeps
+        # is arbitrary and the two runtimes may keep different ones. What matters is that the best detections
+        # score the same, in whatever order.
+        def top_scores(logits):
+            s = 1.0 / (1.0 + np.exp(-np.asarray(logits, dtype=np.float64)))
+            return -np.sort(-s.max(-1), axis=1)[:, :20]
+
+        diff = float(np.abs(top_scores(got_logits) - top_scores(ref_logits.numpy())).max())
+        check_kind = "top scores (candidates in a different order)"
+        if diff > 1e-3:
+            raise RuntimeError(f"The ONNX model's outputs differ from PyTorch's (top scores by {diff:.2e}); "
+                               "not using it.")
+
+    return {
+        "image_size": image_size,
+        "rescale_factor": float(processor.rescale_factor) if processor.do_rescale else 1.0,
+        "normalize": ({"mean": [float(v) for v in processor.image_mean], "std": [float(v) for v in processor.image_std]}
+                      if processor.do_normalize else None),
+        "postprocess": POSTPROCESS,
+        "top_k": int(model.config.num_queries),
+        "opset": ONNX_OPSET if exporter == "torchscript" else None,
+        "exporter": exporter,
+        "max_difference_vs_pytorch": diff,
+        "check": check_kind,
+    }

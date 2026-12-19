@@ -146,6 +146,7 @@ class ResolvedDataset:
     format: str
     license: str
     license_class: str
+    alert_classes: list[str] | None = None  # classes that raise an alert in video (registry datasets)
 
 
 @dataclass
@@ -259,7 +260,8 @@ def _resolve_dataset(cfg: RunConfig, task: Task, reg: Registry, p: list[str]) ->
         if entry.task != task.id and task.kind != "custom":
             p.append(f"dataset: '{entry.id}' is for task '{entry.task}', not '{task.id}'")
         return ResolvedDataset(
-            entry.id, entry.name, cfg.data_path or entry.path, entry.format, entry.license, entry.license_class
+            entry.id, entry.name, cfg.data_path or entry.path, entry.format, entry.license, entry.license_class,
+            entry.alert_classes,
         )
     if d.format not in task.formats and task.kind != "custom":
         p.append(f"dataset: format '{d.format}' isn't supported for '{task.id}'; use one of {task.formats}")

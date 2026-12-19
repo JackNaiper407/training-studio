@@ -152,6 +152,11 @@ def test_dataset_format_must_belong_to_task(reg_dir: Path):
     assert any("format 'Chat JSONL'" in x for x in problems_for(reg_dir))
 
 
+def test_dataset_alert_classes_must_be_its_classes(reg_dir: Path):
+    edit(reg_dir, "datasets", lambda d: entry(d, "smoking").update(alert_classes=["smoking", "vaping"]))
+    assert any("alert_classes ['vaping']" in x for x in problems_for(reg_dir))
+
+
 def test_project_dataset_task_mismatch(reg_dir: Path):
     edit(reg_dir, "projects", lambda d: entry(d, "p1").update(dataset="tickets"))
     assert any("projects[p1]" in x and "tickets" in x for x in problems_for(reg_dir))

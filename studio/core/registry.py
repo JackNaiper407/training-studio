@@ -204,6 +204,9 @@ class Dataset(_Entry):
     license_class: LicenseClass = Field(alias="lic")
     source: str = ""
     path: str | None = None  # where the files live on this machine (relative to the repo or absolute)
+    # Classes that count as an alert when a model trained on this dataset watches video (`studio predict`),
+    # e.g. cigarette + smoking but not not_smoking. None = every class.
+    alert_classes: list[str] | None = None
 
     @field_validator("split")
     @classmethod
@@ -351,6 +354,9 @@ def _cross_check(reg: Registry) -> list[str]:
             p.append(f"datasets[{d.id}]: unknown task '{d.task}'")
         elif d.format not in t.formats:
             p.append(f"datasets[{d.id}]: format '{d.format}' isn't one of task '{t.id}' formats {t.formats}")
+        unknown = sorted(set(d.alert_classes or []) - set(d.classes)) if d.classes else []
+        if unknown:
+            p.append(f"datasets[{d.id}]: alert_classes {unknown} aren't among its classes {sorted(d.classes)}")
     for pr in reg.projects:
         if pr.task not in task_ids:
             p.append(f"projects[{pr.id}]: unknown task '{pr.task}'")

@@ -28,3 +28,14 @@ class HuggingFace(Framework):
 
     def evaluate(self, ctx: RunContext, model_dir: Path, split: str) -> dict[str, Any]:
         return self._task_module(ctx.run.task.id).evaluate(ctx, model_dir, split)
+
+    def detector(self, model_dir: Path, task: str, device: str):
+        return self._task_module(task).HFDetector(model_dir, device)
+
+    def export_formats(self, task: str) -> list[str]:
+        return ["onnx"] if task == "detection" else []
+
+    def export(self, model_dir: Path, task: str, fmt: str, out_dir: Path, log=print) -> dict[str, Any]:
+        if fmt not in self.export_formats(task):
+            return super().export(model_dir, task, fmt, out_dir, log)
+        return self._task_module(task).export_onnx(model_dir, out_dir, log)

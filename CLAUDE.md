@@ -115,7 +115,7 @@ Setting fields: `k` key, `l` label, `t` type (`number|select|bool|text`), `d` de
 Adapter = a backend type with its config fields (rendered as the "Add backend" form). Instance = a configured backend (`vram`, relative `speed`, `cost` per hour, `manual` flag). `registry/gpus.json` maps GPU name → `[vram_gb, relative_speed, usd_per_hour]` (sample values). **Credentials are never entered in the UI.** They're configured on the machine running the backend (env vars or config files).
 
 ### Datasets and projects
-See `registry/datasets.json` and `registry/projects.json`. A dataset has a task, format, size, class counts, split `[train, val, test]`, a license and `lic`.
+See `registry/datasets.json` and `registry/projects.json`. A dataset has a task, format, size, class counts, split `[train, val, test]`, a license and `lic`, and optionally `path` (where the files are on this machine) and `alert_classes` (which classes raise an alert in video; default all).
 
 ### License rules
 - Severity order: `green(0) < grey(1) < yellow(2) < red(3)`.
@@ -181,6 +181,8 @@ UI stack decided: **React + TypeScript, Tailwind + shadcn/ui, ECharts (charts), 
 - Loading a COCO-pretrained detector for our classes prints "MISMATCH … Reinit due to size mismatch" for the class heads. That's expected (`ignore_mismatched_sizes=True`).
 - Tests build a tiny random RT-DETRv2 offline (`tests/conftest.py`); it needs `decoder_layers >= 2` and `decoder_in_channels` equal to the encoder hidden size.
 - **Resume:** `studio train --resume RUN_FOLDER` continues from the newest *complete* checkpoint (checked without loading: safetensors length vs header, torch zip files openable). Incomplete ones become `broken-checkpoint-N`, which the Trainer's `checkpoint-*` rotation ignores. Metric rows past the checkpoint are trimmed, the MLflow run id in run.json is reused, and a `.lock` file (msvcrt/fcntl lock, freed by the OS on crash or power cut) stops two processes training into one folder. The Kaggle adapter (Step 6) and the Runs screen's Resume button build on this.
+- **Predict/export (Step 3):** alert classes come from the dataset's `alert_classes` in the registry (copied into run.json and the ONNX bundle). Smoothing = ≥ `min_hits` of the last `window` checked frames; segment times are the first/last hit, not the trigger time. Video checks ~`--rate` frames/s, written with OpenCV `mp4v` (plays in VLC; browsers may need H.264, which OpenCV's Windows wheel can't write).
+- **ONNX export:** PyTorch's TorchScript exporter (`dynamo=False`, opset 17, dynamic batch) works for RT-DETRv2; the dynamo exporter is only a fallback. The export compares ONNX Runtime with PyTorch on a batch of 2. A barely trained model can have exactly tied encoder scores, so the runtimes keep different (equal) candidates; the check then compares the top scores regardless of order. The bundle's numpy/Pillow preprocessing differs from transformers' torchvision resize by rounding (≤ 2/255 per pixel), which moves scores by up to ~0.03.
 - The runner (`studio train`) always trains on the machine it runs on. The config's `compute` is recorded only; sending work to another machine is the backend's job (Step 4).
 - **Kaggle:** about 30 GPU hours per week per user, plus per-session time limits, so long jobs need checkpoint + auto-resume. **Colab free tier:** remote control (SSH, remote desktop) is disallowed and such runtimes may be terminated, so Colab stays a manual "copy this notebook" path. **Hugging Face AutoTrain** is no longer maintained, so don't build on it.
 - **Dataset licenses matter as much as model licenses:** CC BY 4.0 and CC0 are OK commercially (with attribution); CC BY-NC is not.
@@ -200,10 +202,11 @@ training-studio/
   prototype/index.html      ← clickable UX reference (single file)
   notebooks/                ← working RT-DETRv2 notebook (reference implementation)
   studio/                   ← the Python package
-    cli.py                  ← `studio` command (check, registry/config/data check, train [--resume]; later predict/export)
+    cli.py                  ← `studio` command (check, registry/config/data check, train [--resume], predict, export)
     core/                   ← registry models + loader, license rules, run-config schema (no heavy ML imports)
     data/                   ← dataset readers (COCO JSON), framework-agnostic
     eval/                   ← scoring shared by plug-ins (detection: mAP, precision, recall)
+    inference/              ← predict (images, video segments) and the ONNX bundle runner; no training code
     runner/                 ← standalone training runner (`train.py`), device selection, tracking
     plugins/
       frameworks/           ← hf/, ultralytics/, timm/, trl/, xgb/, byo/
@@ -235,6 +238,7 @@ The runner picks the device automatically (`cuda` → `mps` → `cpu`). A tiny-d
 
 **Step 3: Video inference + export.** `studio predict` on images/videos (boxes, smoothing, time segments as JSON) and `studio export --format onnx`, with a license check.
 *Done when:* an annotated video, a segments JSON and an ONNX model come out of a trained run.
+*Status (2026-12-19): done.* `studio predict` (image, image folder, video) and `studio export --format onnx`. On a 30 s demo video built from unseen test images (smokers at 8–18 s and 26–30 s), both the PyTorch model and the ONNX bundle found exactly 00:08–00:18 and 00:26–00:30, with no false alerts; ONNX was faster on CPU (1.5 min vs 2.5 min). Not yet tried on real CCTV footage.
 
 **Step 4: Backend API.** FastAPI endpoints for projects, datasets, registry (read + add), runs (create, list, stop, resume, logs), evaluate, compare, export, plus estimates (time, VRAM, cost). A job queue with a **local worker** compute adapter. Live progress over SSE or WebSocket.
 The local adapter detects and reports the real hardware of the machine it runs on (GPU name and VRAM, Apple GPU, or CPU only).

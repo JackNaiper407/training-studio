@@ -19,6 +19,11 @@ dependencies = [
     "pycocotools>=2.0.8",   # BSD-2-Clause (needed by torchmetrics' mAP)
     "pillow>=10",           # MIT-CMU
     "scipy>=1.13",          # BSD-3-Clause (box matching in the DETR loss)
+    # Prediction and export (Step 3).
+    "opencv-python-headless>=4.9",  # Apache-2.0 (video in/out; the wheel bundles FFmpeg, LGPL, as a shared library)
+    "onnx>=1.16",           # Apache-2.0 (export)
+    "onnxruntime>=1.18",    # MIT (runs exported models; no PyTorch needed)
+    "onnxscript>=0.2",      # MIT (PyTorch's newer ONNX exporter, the fallback)
 ]
 
 [project.optional-dependencies]

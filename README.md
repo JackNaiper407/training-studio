@@ -7,7 +7,7 @@ Start with CLAUDE.md: it has the full context, decisions and build plan.
 - prototype/index.html: clickable UX prototype (open in a browser)
 - notebooks/: working RT-DETRv2 smoking-detection notebook (reference)
 - registry/: seed registry data (tasks, plug-ins, models, compute)
-- studio/: the Python package: `core/` (registry, licenses, run configs), `data/` (dataset readers), `eval/` (scoring), `plugins/` (framework plug-ins), `runner/` (training runner), and the `studio` command
+- studio/: the Python package: `core/` (registry, licenses, run configs), `data/` (dataset readers), `eval/` (scoring), `inference/` (predict, ONNX), `plugins/` (framework plug-ins), `runner/` (training runner), and the `studio` command
 - configs/examples/: sample run configs
 - docs/design-chat-history.txt: the planning conversation this project came from
 
@@ -156,6 +156,46 @@ comparable with full runs, and the same `seed` always picks the same images.
 MLflow (`mlflow.db` in the folder you run from). Browse and compare runs with
 `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`. Set `MLFLOW_TRACKING_URI`
 to use a shared MLflow server instead.
+
+### 3. Use the model: predict and export
+
+Run a trained model on an image, a folder of images, or a video:
+
+```sh
+uv run studio predict runs/<run> --input photo.jpg
+uv run studio predict runs/<run> --input camera.mp4
+```
+
+For a video you get, in `runs/<run>/predictions/<video>-<time>/`:
+
+```
+<video>-annotated.mp4     the video with boxes, and a red "DETECTED" banner during an alert
+<video>-segments.json     alert time ranges, e.g. 00:12.00 -> 00:19.40, plus ranges per class
+<video>-detections.jsonl  every checked frame's detections
+```
+
+How alerts work: about 5 frames per second are checked (`--rate`). An alert needs at least
+5 hits in the last 10 checked frames (`--min-hits`, `--window`), so one wrong frame doesn't
+raise it. Its start and end are the first and last hit, not delayed by the smoothing.
+Which classes raise an alert comes from the dataset's `alert_classes` in the registry
+(for smoking: `cigarette` and `smoking`, not `not_smoking`); override with
+`--alert cigarette,smoking`. `--conf 0.5` is the minimum score for a box.
+
+Export for deployment (ONNX runs on CPUs, NVIDIA GPUs and edge devices, without PyTorch):
+
+```sh
+uv run studio export runs/<run> --format onnx
+uv run studio predict runs/<run>/export/onnx --input camera.mp4   # check the exported model
+```
+
+The bundle in `runs/<run>/export/onnx/` holds `model.onnx`, `studio-onnx.json` (labels,
+input size, preprocessing), `LICENSE-NOTE.txt` and a `README.txt`. The export compares the
+ONNX model with the original and refuses to finish if they disagree. A model whose license
+class isn't green is only exported with `--accept-license`. The ONNX version resizes images
+with Pillow rather than PyTorch, so scores can differ by a few hundredths at most.
+
+The annotated video uses the `mp4v` codec: it plays in VLC and most players, but some
+browsers need it converted to H.264 first.
 
 ### Working from two machines
 

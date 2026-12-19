@@ -18,7 +18,11 @@
     "license": "CC BY 4.0",
     "lic": "green",
     "source": "Roboflow Universe: https://universe.roboflow.com/comvis-24phc/smoking-detection-2u2xj",
-    "path": "data/smoking"
+    "path": "data/smoking",
+    "alert_classes": [
+      "cigarette",
+      "smoking"
+    ]
   },
   {
     "id": "cctv",
