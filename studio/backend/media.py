@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from studio.backend.runs import read_json
+from studio.inference.base import TRY_MEDIA
 from studio.backend.worker import log_tail
 from studio.core.licenses import DESCRIPTION, needs_export_confirmation
 
@@ -29,6 +30,7 @@ STEM_CHARS = 24                         # upload names are cut to this (see star
 
 class PathBody(BaseModel):
     path: str
+    format: str | None = None      # None: detect it
 
 
 class AnalyzeBody(BaseModel):
@@ -50,25 +52,36 @@ def serve_inside(base: Path, rel: str) -> FileResponse:
     return FileResponse(f, headers={"Cache-Control": "no-cache"})
 
 
-def _split_folder(root: Path, split: str) -> Path:
-    from studio.data.coco import SPLIT_FOLDERS, find_split
+def _split_folder(root: Path, split: str, fmt: str = "COCO JSON") -> Path:
+    """The folder holding a split's images (for COCO: next to its annotation file)."""
+    from studio.data import DataError, reader
+    from studio.data.coco import SPLIT_FOLDERS
 
     if split not in SPLIT_FOLDERS:
         raise HTTPException(422, {"message": f"split must be one of {list(SPLIT_FOLDERS)}"})
-    ann = find_split(root, split)
-    if ann is None:
+    try:
+        found = reader(fmt).find_split(root, split)
+    except DataError as e:
+        raise HTTPException(422, {"message": e.problems[0]}) from None
+    if found is None:
         raise HTTPException(404, {"message": f"no '{split}' split in {root}"})
-    return ann.parent
+    return found if found.is_dir() else found.parent
 
 
-def samples(root: Path, split: str, limit: int, offset: int, label: str | None) -> dict[str, Any]:
-    """Images of a split with their boxes, for the Data screen's preview."""
-    from studio.data.coco import DataError, load_split
+def samples(root: Path, split: str, limit: int, offset: int, label: str | None, fmt: str = "COCO JSON"
+            ) -> dict[str, Any]:
+    """Images of a split with their boxes (COCO) or class (folder per class), for the Data screen's preview."""
+    from studio.data import DataError, reader
 
     try:
-        s = load_split(root, split)
+        s = reader(fmt).load_split(root, split)
     except DataError as e:
         raise HTTPException(422, {"message": f"can't read the {split} split", "problems": e.problems}) from None
+    if fmt == "Folder per class":
+        rows = [{"file": rel, "width": None, "height": None, "boxes": [], "label": cls}
+                for rel, cls in s.items if not label or cls == label]
+        return {"split": split, "total": len(rows), "offset": offset, "classes": s.classes,
+                "images": rows[offset:offset + limit]}
     used = {a["category_id"] for anns in s.annotations.values() for a in anns}
     names = {c["id"]: c["name"] for c in s.categories if c["id"] in used}
     rows = []
@@ -84,20 +97,26 @@ def samples(root: Path, split: str, limit: int, offset: int, label: str | None) 
             "images": rows[offset:offset + limit]}
 
 
-def check_folder(path: Path, shown: str) -> dict[str, Any]:
-    from studio.data.coco import DataError, summarize
+def check_folder(path: Path, shown: str, fmt: str | None = None) -> dict[str, Any]:
+    from studio.data import DataError, summarize
 
     try:
-        s = summarize(path)
+        s = summarize(path, fmt)
     except DataError as e:
         raise HTTPException(422, {"message": f"{shown} can't be used", "problems": e.problems}) from None
-    return {"path": shown, "splits": s.splits, "classes": s.classes, "ignored_categories": s.dropped_categories,
+    return {"path": shown, "format": s.format, "splits": s.splits, "classes": s.classes, "ignored_categories": s.dropped_categories,
             "warnings": s.warnings}
 
 
 def predict_result(job) -> dict[str, Any] | None:
-    """What a finished predict job found: detections.json (images) or <name>-segments.json (video)."""
+    """What a finished predict job found: detections.json (images), classifications.json (class guesses) or
+    <name>-segments.json (video)."""
     out = Path(job.args["out"])
+    cls = read_json(out / "classifications.json")
+    if cls is not None:
+        for img in cls.get("images", []):
+            img["file"] = Path(img["file"]).name
+        return {"what": "classes", "summary": cls}
     det = read_json(out / "detections.json")
     if det is not None:
         for img in det.get("images", []):
@@ -113,6 +132,10 @@ def predict_result(job) -> dict[str, Any] | None:
 
 def add_media_routes(app: FastAPI, backend, job_view: Callable[[int], dict[str, Any]]) -> None:
     home = backend.home
+
+    def dataset_format(dataset_id: str) -> str:
+        d = backend.registry.dataset(dataset_id)
+        return d.format if d else "COCO JSON"
 
     def dataset_root(dataset_id: str) -> Path:
         d = backend.registry.dataset(dataset_id)
@@ -132,24 +155,28 @@ def add_media_routes(app: FastAPI, backend, job_view: Callable[[int], dict[str, 
             raise HTTPException(409, {"message": "this needs a finished run with a trained model"})
         return run_dir, info
 
-    def run_data_root(run_id: str) -> Path:
+    def run_data(run_id: str) -> tuple[Path, str]:
+        """The dataset folder a run trained on, and its format."""
+        from studio.data import detect_format
+
         info = read_json(backend.run_dir(run_id) / "run.json") or {}
-        path = (info.get("dataset") or {}).get("path")
-        if not path:
+        ds = info.get("dataset") or {}
+        if not ds.get("path"):
             raise HTTPException(404, {"message": "run.json doesn't say which dataset this run used"})
-        return home / _norm(path)
+        root = home / _norm(ds["path"])
+        return root, ds.get("format") or detect_format(root) or "COCO JSON"   # runs from before run.json had it
 
     # ------------------------------------------------------------------ Data screen
     @app.get("/api/datasets/{dataset_id}/samples")
     def dataset_samples(dataset_id: str, split: str = "train", limit: int = Query(24, ge=1, le=SAMPLE_LIMIT),
                         offset: int = Query(0, ge=0), label: str | None = None):
-        root = dataset_root(dataset_id)
-        _split_folder(root, split)
-        return samples(root, split, limit, offset, label)
+        root, fmt = dataset_root(dataset_id), dataset_format(dataset_id)
+        _split_folder(root, split, fmt)
+        return samples(root, split, limit, offset, label, fmt)
 
     @app.get("/api/datasets/{dataset_id}/image")
     def dataset_image(dataset_id: str, split: str, file: str):
-        return serve_inside(_split_folder(dataset_root(dataset_id), split), file)
+        return serve_inside(_split_folder(dataset_root(dataset_id), split, dataset_format(dataset_id)), file)
 
     @app.post("/api/data/check")
     def data_check(body: PathBody):
@@ -158,12 +185,13 @@ def add_media_routes(app: FastAPI, backend, job_view: Callable[[int], dict[str, 
         if not path.is_dir():
             raise HTTPException(422, {"message": f"folder not found: {body.path}",
                                       "problems": [f"relative paths start from {home}"]})
-        return check_folder(path, body.path)
+        return check_folder(path, body.path, body.format)
 
     # ------------------------------------------------------------------ Evaluate screen
     @app.get("/api/runs/{run_id}/image")
     def run_image(run_id: str, split: str, file: str):
-        return serve_inside(_split_folder(run_data_root(run_id), split), file)
+        root, fmt = run_data(run_id)
+        return serve_inside(_split_folder(root, split, fmt), file)
 
     @app.get("/api/runs/{run_id}/analysis")
     def run_analysis(run_id: str):
@@ -179,8 +207,8 @@ def add_media_routes(app: FastAPI, backend, job_view: Callable[[int], dict[str, 
         """Run the model over the test images to find its mistakes (a short job, next to any training)."""
         body = body or AnalyzeBody()
         run_dir, info = finished_run(run_id)
-        if info.get("task") != "detection":
-            raise HTTPException(422, {"message": f"mistake analysis supports detection runs so far, not "
+        if info.get("task") not in TRY_MEDIA:
+            raise HTTPException(422, {"message": f"mistake analysis supports {' and '.join(TRY_MEDIA)} runs, not "
                                                  f"'{info.get('task')}'"})
         active = [j for j in backend.store.list(run_id=run_id, kind=("analyze",)) if j.active]
         if active:
@@ -197,14 +225,17 @@ def add_media_routes(app: FastAPI, backend, job_view: Callable[[int], dict[str, 
         from studio.inference.media import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 
         run_dir, info = finished_run(run_id)
-        if info.get("task") != "detection":
-            raise HTTPException(422, {"message": f"Try it supports detection runs so far, not '{info.get('task')}'"})
+        media_ok = TRY_MEDIA.get(info.get("task"))
+        if not media_ok:
+            raise HTTPException(422, {"message": f"Try it supports {' and '.join(TRY_MEDIA)} runs, "
+                                                 f"not '{info.get('task')}'"})
         name = Path(file.filename or "upload").name
         ext = Path(name).suffix.lower()
-        if ext not in IMAGE_EXTENSIONS | VIDEO_EXTENSIONS:
-            raise HTTPException(422, {"message": f"'{ext or name}' isn't a supported image or video",
-                                      "problems": [f"images: {' '.join(sorted(IMAGE_EXTENSIONS))}",
-                                                   f"videos: {' '.join(sorted(VIDEO_EXTENSIONS))}"]})
+        allowed = {"image": IMAGE_EXTENSIONS, "video": VIDEO_EXTENSIONS}
+        if not any(ext in allowed[m] for m in media_ok):
+            raise HTTPException(422, {"message": f"'{ext or name}' isn't a supported {' or '.join(media_ok)} for this "
+                                                 f"{info.get('task')} model",
+                                      "problems": [f"{m}s: {' '.join(sorted(allowed[m]))}" for m in media_ok]})
         # Short: Windows refuses paths over 260 characters, and Roboflow-style names are long. The original
         # name is kept in the job for display.
         stem = re.sub(r"[^A-Za-z0-9_.-]+", "-", Path(name).stem)[:STEM_CHARS].strip("-.") or "upload"

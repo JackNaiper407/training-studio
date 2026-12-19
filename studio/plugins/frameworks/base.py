@@ -62,6 +62,10 @@ class Framework(ABC):
         """A ready-to-run studio.inference.base.Detector for a trained model (detection tasks)."""
         raise NotImplementedError(f"The '{self.entry.name}' plug-in can't run '{task}' models yet.")
 
+    def classifier(self, model_dir: Path, task: str, device: str):
+        """A ready-to-run studio.inference.base.Classifier for a trained model (classification tasks)."""
+        raise NotImplementedError(f"The '{self.entry.name}' plug-in can't run '{task}' models yet.")
+
     def export_formats(self, task: str) -> list[str]:
         """Formats `studio export` can write for this task, e.g. ["onnx"]."""
         return []

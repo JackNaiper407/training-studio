@@ -3,7 +3,7 @@
     studio check                      this machine's training device + a quick PyTorch test
     studio registry check [--path D]  validate registry/*.json
     studio config check FILE          validate a run config against the registry and show the result
-    studio data check FOLDER          check a COCO dataset folder (splits, classes, missing files)
+    studio data check FOLDER          check a dataset folder (COCO JSON or folder per class)
     studio train FILE                 train + evaluate a run config on this machine
     studio train --resume RUN_FOLDER  continue a run that stopped partway (power cut, crash, Ctrl+C)
     studio predict MODEL --input F    run a trained model on an image, a folder of images or a video
@@ -79,16 +79,18 @@ def cmd_config_check(args: argparse.Namespace) -> int:
 
 
 def cmd_data_check(args: argparse.Namespace) -> int:
-    from studio.data.coco import DataError, summarize
+    from studio.data import DataError, summarize
 
     try:
-        d = summarize(args.folder)
+        d = summarize(args.folder, args.format)
     except DataError as e:
         return _print_problems(f"{args.folder} can't be used", e.problems)
-    print(f"{args.folder}: OK (COCO JSON)")
+    print(f"{args.folder}: OK ({d.format})")
+    unit = "boxes" if d.format == "COCO JSON" else "images"
     for name, v in d.splits.items():
-        print(f"  {name:<6}: {v['images']:>6} images, {v['boxes']:>6} boxes, {v['empty']:>5} with no boxes")
-    print("  classes: " + ", ".join(f"{k} ({v} boxes in train)" for k, v in d.classes.items()))
+        extra = f", {v['boxes']:>6} boxes, {v['empty']:>5} with no boxes" if "boxes" in v else ""
+        print(f"  {name:<6}: {v['images']:>6} images{extra}")
+    print("  classes: " + ", ".join(f"{k} ({v} {unit} in train)" for k, v in d.classes.items()))
     if d.dropped_categories:
         print(f"  ignored: {d.dropped_categories} (categories with no boxes, e.g. Roboflow's parent category)")
     for w in d.warnings:
@@ -97,7 +99,7 @@ def cmd_data_check(args: argparse.Namespace) -> int:
 
 
 def cmd_train(args: argparse.Namespace) -> int:
-    from studio.data.coco import DataError
+    from studio.data import DataError
     from studio.plugins.frameworks import PluginNotAvailable
     from studio.runner.train import train
 
@@ -128,8 +130,12 @@ def cmd_train(args: argparse.Namespace) -> int:
     for k, v in e.get("metrics", {}).items():
         print(f"  {k:<9}: {'n/a' if v is None else f'{v:.3f}'}")
     for name, m in e.get("per_class", {}).items():
-        print(f"  - {name:<16} P {_fmt(m['Precision'])}  R {_fmt(m['Recall'])}  mAP50-95 {_fmt(m['mAP50-95'])}"
-              f"  ({m['boxes']} boxes)")
+        if "boxes" in m:
+            print(f"  - {name:<16} P {_fmt(m['Precision'])}  R {_fmt(m['Recall'])}  mAP50-95 {_fmt(m['mAP50-95'])}"
+                  f"  ({m['boxes']} boxes)")
+        else:
+            print(f"  - {name:<16} P {_fmt(m['Precision'])}  R {_fmt(m['Recall'])}  F1 {_fmt(m['F1'])}"
+                  f"  ({m['images']} images)")
     print(f"Saved to: {result.run_dir}")
     return 0
 
@@ -143,7 +149,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
         alert = [c.strip() for c in args.alert.split(",") if c.strip()]
     try:
         model = load_model(args.model, args.device)
-        print(f"Model : {model.detector.source}")
+        print(f"Model : {model.predictor.source}")
         what, out, summary = predict(model, args.input, args.out, args.conf, args.rate, args.window, args.min_hits,
                                      alert, progress=not args.no_progress)
     except (ModelNotFound, PluginNotAvailable, FileNotFoundError, ValueError, NotImplementedError,
@@ -153,7 +159,15 @@ def cmd_predict(args: argparse.Namespace) -> int:
         print("\nStopped.", file=sys.stderr)
         return 130
 
-    if what == "images":
+    if what == "classes":
+        imgs = summary["images"]
+        print(f"\n{len(imgs)} image(s):")
+        for i in imgs[:20]:
+            others = ", ".join(f"{g['label']} {g['score']:.2f}" for g in i["top"][1:3])
+            print(f"  {Path(i['file']).name}: {i['label']} {i['score']:.2f}" + (f"   (then {others})" if others else ""))
+        if len(imgs) > 20:
+            print(f"  ... {len(imgs) - 20} more in classifications.json")
+    elif what == "images":
         imgs = summary["images"]
         flagged = sum(1 for i in imgs if i["alert"])
         print(f"\n{len(imgs)} image(s), {flagged} with an alert class ({', '.join(summary['alert_classes'] or ['any'])}):")
@@ -184,12 +198,18 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         model = load_model(args.run, args.device)
         if model.kind != "run":
             raise ModelNotFound(f"{model.path} is an export; give the run folder it came from")
-        if model.task != "detection":
-            raise NotImplementedError(f"`studio evaluate` supports detection models so far, not '{model.task}'")
+        if model.task not in ("detection", "classification"):
+            raise NotImplementedError(f"`studio evaluate` supports detection and classification models, "
+                                      f"not '{model.task}'")
         data_root = Path(args.data) if args.data else run_data_root(model.path)
-        print(f"Model : {model.detector.source}")
+        print(f"Model : {model.predictor.source}")
         print(f"Data  : {data_root} ({args.split} split)")
-        result = analyze(model.detector, data_root, args.split, args.conf, args.iou)
+        if model.task == "classification":
+            from studio.plugins.frameworks.hf.classification import analyze_classifier
+
+            _, result = analyze_classifier(model.predictor, data_root, args.split)
+        else:
+            result = analyze(model.predictor, data_root, args.split, args.conf, args.iou)
     except (ModelNotFound, PluginNotAvailable, FileNotFoundError, ValueError, NotImplementedError) as e:
         return _print_problems("Can't evaluate", [str(e)])
     except DataError as e:
@@ -200,6 +220,10 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     out = model.path / "analysis.json"
     out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
     t = result["totals"]
+    if result.get("task") == "classification":
+        print(f"\n{t['images']} images, {t['wrong']} wrong ({t['images'] - t['wrong']} right)")
+        print(f"Saved to: {out}")
+        return 0
     print(f"\n{t['images']} images, {t['boxes']} boxes; {t['images_with_mistakes']} images with mistakes: "
           f"{t['missed']} missed, {t['false_alarm']} false alarms, {t['wrong_class']} wrong class "
           f"(score >= {args.conf}, IoU >= {args.iou})")
@@ -223,7 +247,10 @@ def cmd_export(args: argparse.Namespace) -> int:
     how = "" if meta.get("check", "exact") == "exact" else f", compared by {meta['check']}"
     print(f"  check       : same outputs as PyTorch (largest difference {meta['max_difference_vs_pytorch']:.1e}{how})")
     print(f"  license     : {meta['license_class']} ({DESCRIPTION.get(meta['license_class'], '')}); see LICENSE-NOTE.txt")
-    print(f"Try it: studio predict {out} --input <image or video>")
+    from studio.inference.base import TRY_MEDIA
+
+    media = TRY_MEDIA.get(meta.get("task", "detection"), ("image",))
+    print(f"Try it: studio predict {out} --input <{' or '.join(media)}, or a folder of images>")
     return 0
 
 
@@ -277,8 +304,9 @@ def build_parser() -> argparse.ArgumentParser:
     cc.set_defaults(func=cmd_config_check)
 
     data = sub.add_parser("data", help="dataset commands").add_subparsers(dest="action", required=True)
-    dc = data.add_parser("check", help="check a COCO JSON dataset folder (train/ valid/ test/)")
+    dc = data.add_parser("check", help="check a dataset folder (train/ valid/ test/)")
     dc.add_argument("folder", help="dataset folder")
+    dc.add_argument("--format", help="'COCO JSON' or 'Folder per class' (default: detected)")
     dc.set_defaults(func=cmd_data_check)
 
     tr = sub.add_parser("train", help="train and evaluate a run config on this machine")

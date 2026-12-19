@@ -9,8 +9,6 @@ Ported from notebooks/smoking_detector_training.ipynb. Changes from the notebook
 
 from __future__ import annotations
 
-import os
-import shutil
 from pathlib import Path
 from typing import Any
 
@@ -21,8 +19,8 @@ from PIL import Image
 from studio.data.coco import CocoSplit, LabelMap, build_label_map, load_split, take_subset
 from studio.eval.detection import DetectionScorer
 from studio.inference.base import Detection, Detector
-from studio.plugins.frameworks.base import RunContext, StopRequested, TrainResult
-from studio.runner.resume import checkpoint_step
+from studio.plugins.frameworks.base import RunContext, TrainResult
+from studio.plugins.frameworks.hf.common import fit
 
 EVAL_SCORE_THRESHOLD = 0.01  # keep low-confidence boxes for mAP; Precision/Recall use the scorer's 0.5
 
@@ -110,79 +108,10 @@ def _load_processor(ref: str, imgsz: int):
     return AutoImageProcessor.from_pretrained(ref, do_resize=True, size={"height": imgsz, "width": imgsz})
 
 
-def _callbacks(ctx: RunContext, patience: int):
-    from transformers import TrainerCallback
-
-    class ToTracker(TrainerCallback):
-        def on_log(self, args, state, control, logs=None, **kw):
-            if logs:
-                ctx.tracker.log_metrics({**logs, "epoch": state.epoch or 0}, step=state.global_step)
-
-    class EarlyStop(TrainerCallback):
-        """Stop when validation loss hasn't improved for `patience` epochs (0 = never).
-        Written here because transformers' EarlyStoppingCallback needs load_best_model_at_end (see CLAUDE.md §7)."""
-
-        def __init__(self):
-            self.best = float("inf")
-            self.bad = 0
-
-        def on_train_begin(self, args, state, control, **kw):
-            # After a resume, carry on counting from the epochs already done.
-            for row in state.log_history:
-                loss = row.get("eval_loss")
-                if loss is None:
-                    continue
-                if loss < self.best - 1e-6:
-                    self.best, self.bad = loss, 0
-                else:
-                    self.bad += 1
-
-        def on_evaluate(self, args, state, control, metrics=None, **kw):
-            loss = (metrics or {}).get("eval_loss")
-            if loss is None or patience <= 0:
-                return
-            if loss < self.best - 1e-6:
-                self.best, self.bad = loss, 0
-            else:
-                self.bad += 1
-                if self.bad >= patience:
-                    ctx.log(f"Early stop: validation loss hasn't improved for {patience} epochs.")
-                    control.should_training_stop = True
-
-    class Progress(TrainerCallback):
-        """progress.json for the backend/UI, and a clean stop: save a checkpoint at this step, then end."""
-
-        def _report(self, args, state, force=False, **extra):
-            ctx.report(force=force, phase="training", step=state.global_step, total_steps=state.max_steps,
-                       epoch=round(state.epoch or 0, 3), epochs=args.num_train_epochs, **extra)
-
-        def on_train_begin(self, args, state, control, **kw):
-            self._report(args, state, force=True)
-
-        def on_step_end(self, args, state, control, **kw):
-            self._report(args, state)
-            if ctx.stop_requested() and not control.should_training_stop:
-                ctx.log(f"Stop requested: saving a checkpoint at step {state.global_step}, then stopping.")
-                control.should_save = True
-                control.should_training_stop = True
-                self.stopping = True
-
-        def on_epoch_end(self, args, state, control, **kw):
-            # Stopping mid-epoch still ends the epoch, which would validate (minutes on a CPU) and save again.
-            # The checkpoint is already saved at the stop step, so skip both.
-            if getattr(self, "stopping", False):
-                control.should_evaluate = False
-                control.should_save = False
-
-        def on_evaluate(self, args, state, control, metrics=None, **kw):
-            loss = (metrics or {}).get("eval_loss")
-            self._report(args, state, force=True, **({"eval_loss": round(loss, 4)} if loss is not None else {}))
-
-    return [ToTracker(), EarlyStop(), Progress()]
 
 
 def train(ctx: RunContext) -> TrainResult:
-    from transformers import AutoModelForObjectDetection, Trainer, TrainingArguments
+    from transformers import AutoModelForObjectDetection
 
     s = ctx.settings
     train_split = load_split(ctx.data_root, "train")
@@ -210,72 +139,10 @@ def train(ctx: RunContext) -> TrainResult:
 
     train_ds = CocoDetectionDataset(train_split, labels, processor, build_augmentation(s.get("aug", "standard")))
     valid_ds = CocoDetectionDataset(valid_split, labels, processor)
-
-    fp16 = bool(s.get("fp16")) and ctx.device == "cuda"
-    if s.get("fp16") and not fp16:
-        ctx.log(f"Mixed precision (fp16) is only used on NVIDIA GPUs; training in full precision on {ctx.device}.")
-
-    batch = int(s["batch"])
-    steps_per_epoch = max(1, -(-len(train_ds) // batch))
-    ckpt_dir = ctx.run_dir / "checkpoints"
-    args = TrainingArguments(
-        output_dir=str(ckpt_dir),
-        num_train_epochs=float(s["epochs"]),
-        per_device_train_batch_size=batch,
-        per_device_eval_batch_size=batch,
-        learning_rate=float(s["lr"]),
-        weight_decay=float(s.get("wd", 1e-4)),
-        max_grad_norm=0.1,
-        warmup_steps=int(s.get("warmup", 0)),
-        lr_scheduler_type="cosine",
-        eval_strategy="epoch",
-        save_strategy="epoch",
-        save_total_limit=2,                 # the best checkpoint is always kept as well
-        metric_for_best_model="eval_loss",
-        greater_is_better=False,
-        prediction_loss_only=True,
-        remove_unused_columns=False,
-        fp16=fp16,
-        use_cpu=ctx.device == "cpu",
-        dataloader_num_workers=0 if ctx.device == "cpu" else min(4, max(0, (os.cpu_count() or 2) // 2)),
-        # Every 20 steps, but at least ~10 points per run so short runs still draw a loss curve.
-        logging_steps=max(1, min(20, steps_per_epoch * int(s["epochs"]) // 10)),
-        report_to="none",
-        seed=ctx.run.config.seed,
-        disable_tqdm=not ctx.progress,
-    )
-    trainer = Trainer(model=model, args=args, train_dataset=train_ds, eval_dataset=valid_ds,
-                      data_collator=collate, callbacks=_callbacks(ctx, int(s.get("patience", 0))))
-    if ctx.resume_from:
-        total_steps = steps_per_epoch * int(s["epochs"])
-        ctx.log(f"Resuming from {ctx.resume_from.name} (step {checkpoint_step(ctx.resume_from)} of {total_steps}).")
-    trainer.train(resume_from_checkpoint=str(ctx.resume_from) if ctx.resume_from else None)
-    if ctx.stop_requested():
-        raise StopRequested(f"stopped at step {trainer.state.global_step} of {trainer.state.max_steps}")
-
-    # Keep the epoch with the lowest validation loss.
-    best = trainer.state.best_model_checkpoint
-    if best and not Path(best).is_dir():  # e.g. moved aside as broken after a power cut
-        ctx.log(f"! The best checkpoint ({Path(best).name}) is gone; keeping the final weights instead.")
-        best = None
-    model_dir = ctx.run_dir / "model"
-    if best:
-        AutoModelForObjectDetection.from_pretrained(best).save_pretrained(model_dir)
-    else:
-        trainer.model.save_pretrained(model_dir)
-    processor.save_pretrained(model_dir)
-    best_loss = trainer.state.best_metric
-    shutil.rmtree(ckpt_dir, ignore_errors=True)  # weights are large; the best one is in model/
-
-    return TrainResult(model_dir, labels.names, {
-        "train_images": used,
-        "train_images_total": total,
-        "best_epoch_checkpoint": Path(best).name if best else None,
-        "best_eval_loss": best_loss,
-        "epochs_run": trainer.state.epoch,
-        "steps": trainer.state.global_step,
-        "fp16": fp16,
-    })
+    model_dir, info = fit(ctx, model, train_ds, valid_ds, collate,
+                          reload=AutoModelForObjectDetection.from_pretrained, save_extra=processor.save_pretrained,
+                          max_grad_norm=0.1)
+    return TrainResult(model_dir, labels.names, {"train_images": used, "train_images_total": total, **info})
 
 
 # --------------------------------------------------------------------------- evaluation

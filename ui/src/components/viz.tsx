@@ -118,7 +118,7 @@ export function ConfusionMatrix({ rows, cols, counts }: { rows: string[]; cols: 
                   {pretty(r)}
                 </th>
                 {counts[i].map((n, j) => {
-                  const right = i === j && i < rows.length - 1;
+                  const right = i === j && r === cols[j]; // detection's extra row/column (nothing there / found nothing) differ
                   const share = total ? n / total : 0;
                   return (
                     <td

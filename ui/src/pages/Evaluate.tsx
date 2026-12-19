@@ -11,7 +11,7 @@ import { Button, Card, inputClass, Label, Notice, PageHead, Spinner, Stat } from
 import { api, ApiError, urls } from "@/lib/api";
 import { ACTIVE, score, when } from "@/lib/format";
 import { useRegistry } from "@/lib/queries";
-import type { Analysis, AnalysisImage, RunView } from "@/lib/types";
+import type { Analysis, AnalysisImage, ClassAnalysis, ClassAnalysisImage, RunView } from "@/lib/types";
 
 const FILTERS = {
   mistakes: { label: "All mistakes", test: (i: AnalysisImage) => i.mistakes > 0 },
@@ -25,6 +25,7 @@ function PerClass({ run }: { run: RunView }) {
   const pc = run.evaluation?.per_class;
   if (!pc) return null;
   const rows = (k: string) => Object.entries(pc).map(([name, v]) => ({ key: name, label: name, value: v[k] ?? null }));
+  const boxes = Object.values(pc).some((v) => "boxes" in v);
   return (
     <Card title="Per class">
       <div className="grid gap-6 md:grid-cols-2">
@@ -37,14 +38,24 @@ function PerClass({ run }: { run: RunView }) {
           <HBars label="Precision per class" rows={rows("Precision")} max={1} format={score} />
         </div>
       </div>
-      <p className="mt-3 text-sm text-mute">
-        At score ≥ {run.evaluation && "conf_threshold" in run.evaluation ? String((run.evaluation as Record<string, unknown>).conf_threshold) : "0.5"} and
-        overlap (IoU) ≥ 0.5. Boxes per class in the test images:{" "}
-        {Object.entries(pc)
-          .map(([n, v]) => `${n} ${v.boxes ?? "–"}`)
-          .join(", ")}
-        .
-      </p>
+      {boxes ? (
+        <p className="mt-3 text-sm text-mute">
+          At score ≥ {run.evaluation && "conf_threshold" in run.evaluation ? String((run.evaluation as Record<string, unknown>).conf_threshold) : "0.5"} and
+          overlap (IoU) ≥ 0.5. Boxes per class in the test images:{" "}
+          {Object.entries(pc)
+            .map(([n, v]) => `${n} ${v.boxes ?? "–"}`)
+            .join(", ")}
+          .
+        </p>
+      ) : (
+        <p className="mt-3 text-sm text-mute">
+          The model's top answer for each image. Images per class in the test split:{" "}
+          {Object.entries(pc)
+            .map(([n, v]) => `${n} ${v.images ?? "–"}`)
+            .join(", ")}
+          .
+        </p>
+      )}
     </Card>
   );
 }
@@ -123,6 +134,73 @@ function Mistakes({ run, a }: { run: RunView; a: Analysis }) {
   );
 }
 
+const CLASS_FILTERS = {
+  wrong: { label: "Wrong answers", test: (i: ClassAnalysisImage) => !i.correct },
+  unsure: { label: "Right, but unsure (score < 0.6)", test: (i: ClassAnalysisImage) => i.correct && i.score < 0.6 },
+  right: { label: "All right", test: (i: ClassAnalysisImage) => i.correct },
+};
+
+function ClassMistakes({ run, a }: { run: RunView; a: ClassAnalysis }) {
+  const [filter, setFilter] = useState<keyof typeof CLASS_FILTERS>("wrong");
+  const [shown, setShown] = useState(24);
+  const list = useMemo(() => a.images.filter(CLASS_FILTERS[filter].test), [a, filter]);
+  const t = a.totals;
+  return (
+    <>
+      <Card title="Confusion matrix">
+        <p className="mb-3 text-[15px]">
+          Of {t.images} {a.split} images, the model got <b>{t.images - t.wrong}</b> right and <b>{t.wrong}</b> wrong.
+        </p>
+        <ConfusionMatrix {...a.matrix} />
+      </Card>
+
+      <Card
+        title="Mistakes, most confident first"
+        action={
+          <div className="w-64">
+            <Label htmlFor="mk-filter">Show</Label>
+            <select id="mk-filter" className={inputClass} value={filter} onChange={(e) => (setFilter(e.target.value as keyof typeof CLASS_FILTERS), setShown(24))}>
+              {Object.entries(CLASS_FILTERS).map(([k, f]) => (
+                <option key={k} value={k}>
+                  {f.label} ({a.images.filter(f.test).length})
+                </option>
+              ))}
+            </select>
+          </div>
+        }
+      >
+        {list.length === 0 && <p className="text-mute">No images here.</p>}
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
+          {list.slice(0, shown).map((img) => (
+            <figure key={img.file}>
+              <img
+                src={urls.runImage(run.id, a.split, img.file)}
+                alt={`${img.file}: really ${img.truth}, model said ${img.predicted}`}
+                loading="lazy"
+                className="aspect-square w-full rounded-md bg-unk-bg object-cover"
+                style={{ outline: `3px solid ${img.correct ? "var(--box-ok)" : "var(--box-bad)"}`, outlineOffset: "-3px" }}
+              />
+              <figcaption className="mt-1 text-[13px]">
+                <span className={img.correct ? "text-mute" : "font-semibold"}>
+                  {img.correct ? "right" : "wrong"}: said {img.predicted} {score(img.score)}
+                </span>
+                <div className="truncate text-[12px] text-mute" title={img.file}>
+                  really {img.truth} ({score(img.truth_score)})
+                </div>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+        {list.length > shown && (
+          <Button className="mt-3" onClick={() => setShown((s) => s + 24)}>
+            Show more ({list.length - shown} left)
+          </Button>
+        )}
+      </Card>
+    </>
+  );
+}
+
 function Analysis({ run }: { run: RunView }) {
   const qc = useQueryClient();
   const jobs = useQuery({
@@ -143,10 +221,12 @@ function Analysis({ run }: { run: RunView }) {
   });
   const missing = analysis.error instanceof ApiError && analysis.error.status === 404;
 
-  if (run.task !== "detection") {
-    return <Notice>The mistake gallery and confusion matrix support detection runs so far.</Notice>;
+  if (!run.try_media?.length) {
+    return <Notice>The mistake gallery and confusion matrix don't support '{run.task}' runs yet.</Notice>;
   }
-  if (analysis.data && !busy) return <Mistakes run={run} a={analysis.data} />;
+  if (analysis.data && !busy) {
+    return analysis.data.task === "classification" ? <ClassMistakes run={run} a={analysis.data} /> : <Mistakes run={run} a={analysis.data} />;
+  }
   return (
     <Card title="Confusion matrix and mistakes">
       {busy ? (

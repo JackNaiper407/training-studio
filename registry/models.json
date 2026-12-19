@@ -122,7 +122,7 @@
   {
     "id": "effb0",
     "name": "EfficientNet-B0",
-    "ref": "timm/efficientnet_b0",
+    "ref": "timm/efficientnet_b0.ra_in1k",
     "task": "classification",
     "plugin": "timm",
     "source": "Framework catalogs",

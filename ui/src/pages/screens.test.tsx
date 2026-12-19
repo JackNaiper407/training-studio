@@ -1,7 +1,7 @@
-// Step 5b screens: their pure helpers, and the registry and Evaluate screens against a fake backend.
+// Step 5b/6 screens: their pure helpers, and the registry, Evaluate and Try it screens against a fake backend.
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import { compareRows } from "./Compare";
 import { splitPercent } from "./Data";
 import Evaluate from "./Evaluate";
 import RegistryPage from "./RegistryPage";
-import { Timeline } from "./TryIt";
+import TryIt, { Timeline } from "./TryIt";
 
 const registry = {
   tasks: [{ id: "detection", name: "Object detection", formats: ["COCO JSON"], metrics: ["mAP50", "Recall"], kind: "vision" }],
@@ -25,7 +25,7 @@ const registry = {
   gpus: {},
 };
 const run = {
-  id: "r1", name: "quick", status: "finished", task: "detection", eval: { mAP50: 0.665, Recall: 0.573 }, eval_split: "test",
+  id: "r1", name: "quick", status: "finished", task: "detection", try_media: ["image", "video"], eval: { mAP50: 0.665, Recall: 0.573 }, eval_split: "test",
   finished: "2026-12-19T19:00:00", started: "2026-12-19T17:00:00", model: { id: "rtdetr18" }, dataset: { id: "smoking" },
   evaluation: { metrics: { mAP50: 0.665, Recall: 0.573 }, per_class: { cigarette: { Precision: 0.75, Recall: 0.72, boxes: 57 } } },
 };
@@ -38,6 +38,27 @@ const analysis = {
       truth: [{ label: "cigarette", box: [1, 1, 10, 10], outcome: "missed" }], predicted: [{ label: "cigarette", score: 0.6, box: [50, 50, 60, 60], outcome: "false_alarm" }] },
     { file: "good.jpg", width: 100, height: 80, missed: 0, false_alarm: 0, wrong_class: 0, mistakes: 0, truth: [], predicted: [] },
   ],
+};
+
+// A classification run (Step 6): folder-per-class data, class answers instead of boxes.
+const crun = {
+  id: "c1", name: "colours", status: "finished", task: "classification", try_media: ["image"], eval: { Accuracy: 0.9 }, eval_split: "test",
+  finished: "2026-12-19T19:00:00", started: "2026-12-19T18:00:00", model: { id: "vit" }, dataset: { id: "colours" },
+  evaluation: { metrics: { Accuracy: 0.9 }, per_class: { red: { Precision: 1, Recall: 0.5, F1: 0.67, images: 2 }, blue: { Precision: 0.67, Recall: 1, F1: 0.8, images: 2 } } },
+};
+const classAnalysis = {
+  task: "classification", split: "test", labels: ["blue", "red"], created: "",
+  matrix: { rows: ["blue", "red"], cols: ["blue", "red"], counts: [[2, 0], [1, 1]] },
+  totals: { images: 4, wrong: 1 },
+  images: [
+    { file: "red/r1.jpg", truth: "red", predicted: "blue", score: 0.8, truth_score: 0.2, correct: false, top: [{ label: "blue", score: 0.8 }, { label: "red", score: 0.2 }] },
+    { file: "red/r0.jpg", truth: "red", predicted: "red", score: 0.9, truth_score: 0.9, correct: true, top: [{ label: "red", score: 0.9 }] },
+  ],
+};
+const classJob = {
+  id: 9, kind: "predict", status: "finished", run_id: "c1", created: "2026-12-19T20:00:00", started: null, ended: null, error: null, args: {},
+  input: { name: "photo.jpg", media: "image", size: 1000, file: "input/photo.jpg" }, conf: 0.5,
+  result: { what: "classes", summary: { images: [{ file: "photo.jpg", width: 10, height: 10, label: "red", score: 0.91, alert: false, top: [{ label: "red", score: 0.91 }, { label: "blue", score: 0.09 }] }] } },
 };
 
 const posted: { url: string; body: unknown }[] = [];
@@ -54,8 +75,11 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (init?.method === "POST") posted.push({ url, body });
     if (url === "/api/registry") return reply(registry);
-    if (url === "/api/runs") return reply([run]);
+    if (url === "/api/runs") return reply([run, crun]);
     if (url === "/api/runs/r1") return reply(run);
+    if (url === "/api/runs/c1") return reply(crun);
+    if (url === "/api/runs/c1/analysis") return reply(classAnalysis);
+    if (url === "/api/runs/c1/predictions") return reply([classJob]);
     if (url.startsWith("/api/jobs?")) return reply([]);
     if (url === "/api/runs/r1/analysis" && init?.method === "POST") return reply({ id: 7, kind: "analyze", status: "queued" }, 202);
     if (url === "/api/runs/r1/analysis") return hasAnalysis ? reply(analysis) : reply({ detail: { message: "no analysis yet" } }, 404);
@@ -67,7 +91,7 @@ beforeEach(() => {
     return reply({ detail: { message: "not found" } }, 404);
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => (cleanup(), vi.unstubAllGlobals()));
 
 function wrap(ui: ReactNode, path = "/") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -107,6 +131,12 @@ describe("helpers", () => {
 });
 
 describe("charts", () => {
+  it("bolds the diagonal of a classification matrix, including its last class", () => {
+    render(<ConfusionMatrix {...classAnalysis.matrix} />);
+    const cells = within(screen.getByRole("table")).getAllByRole("cell");
+    expect(cells.map((c) => c.className.includes("font-bold"))).toEqual([true, false, false, true]);
+  });
+
   it("writes every confusion-matrix count as text, with plain-language headings", () => {
     render(<ConfusionMatrix {...analysis.matrix} />);
     const table = screen.getByRole("table");
@@ -159,5 +189,26 @@ describe("Evaluate", () => {
     wrap(<Evaluate />, "/evaluate?run=r1");
     fireEvent.click(await screen.findByRole("button", { name: /Find the mistakes/ }));
     await waitFor(() => expect(posted.map((p) => p.url)).toContain("/api/runs/r1/analysis"));
+  });
+});
+
+describe("classification runs (Step 6)", () => {
+  it("Evaluate shows images per class and the wrong answers, most confident first", async () => {
+    wrap(<Evaluate />, "/evaluate?run=c1");
+    expect(await screen.findByText(/Images per class in the test split: red 2, blue 2/)).toBeInTheDocument();
+    expect(await screen.findByText(/got/)).toHaveTextContent("got 3 right and 1 wrong");
+    const imgs = await screen.findAllByRole("img");
+    expect(imgs).toHaveLength(1); // "Wrong answers" hides the right one
+    expect(imgs[0]).toHaveAttribute("alt", "red/r1.jpg: really red, model said blue");
+    expect(imgs[0]).toHaveAttribute("src", "/api/runs/c1/image?split=test&file=red%2Fr1.jpg");
+  });
+
+  it("Try it takes images only, has no score slider and shows the model's answers", async () => {
+    wrap(<TryIt />, "/try?run=c1");
+    expect(await screen.findByText(/Drop an image here/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Image")).toHaveAttribute("accept", "image/*");
+    expect(screen.queryByLabelText(/Minimum score/)).toBeNull();
+    expect(await screen.findByText("The model says")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "photo.jpg: the model says red" })).toHaveAttribute("src", "/api/jobs/9/files/input/photo.jpg");
   });
 });

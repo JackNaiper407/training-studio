@@ -11,6 +11,7 @@ from typing import Any
 
 from studio.backend.jobs import JobRow, JobStore
 from studio.core.licenses import DESCRIPTION, needs_export_confirmation
+from studio.inference.base import TRY_MEDIA
 from studio.runner.progress import read_progress
 from studio.runner.resume import run_is_busy
 
@@ -63,6 +64,9 @@ def exports_of(run_dir: Path) -> list[dict[str, Any]]:
     return out
 
 
+# What each task's trained models can be tried on (Try it); the same tasks have a mistake analysis (Evaluate).
+
+
 def run_view(run_id: str, run_dir: Path, store: JobStore, detail: bool = False) -> dict[str, Any]:
     info = read_json(run_dir / "run.json") or {}
     job = store.latest_for_run(run_id)
@@ -87,6 +91,7 @@ def run_view(run_id: str, run_dir: Path, store: JobStore, detail: bool = False) 
         "finished": info.get("finished") if status in TERMINAL else None,
         "seconds": info.get("seconds"),
         "task": info.get("task") or summary.get("task"),
+        "try_media": list(TRY_MEDIA.get(info.get("task") or summary.get("task"), ())),  # what Try it accepts
         "model": {k: model.get(k) for k in ("id", "ref", "name", "plugin", "license") if k in model},
         "dataset": {k: dataset.get(k) for k in ("id", "name", "path", "license") if k in dataset},
         "compute": info.get("compute") or summary.get("compute"),

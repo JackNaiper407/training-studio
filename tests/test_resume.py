@@ -22,9 +22,9 @@ def interrupt(monkeypatch, *, after_save_at=None, at_step=None):
     or at `at_step` before any checkpoint exists."""
     from transformers import TrainerCallback
 
-    import studio.plugins.frameworks.hf.detection as det
+    import studio.plugins.frameworks.hf.common as det
 
-    original = det._callbacks
+    original = det.callbacks
 
     class PowerCut(TrainerCallback):
         def on_save(self, args, state, control, **kw):
@@ -35,8 +35,8 @@ def interrupt(monkeypatch, *, after_save_at=None, at_step=None):
             if at_step is not None and state.global_step >= at_step:
                 raise KeyboardInterrupt
 
-    monkeypatch.setattr(det, "_callbacks", lambda ctx, patience: original(ctx, patience) + [PowerCut()])
-    return lambda: monkeypatch.setattr(det, "_callbacks", original)  # power back on
+    monkeypatch.setattr(det, "callbacks", lambda ctx, patience: original(ctx, patience) + [PowerCut()])
+    return lambda: monkeypatch.setattr(det, "callbacks", original)  # power back on
 
 
 def stopped_run(tiny_detector, coco_dataset, tmp_path, monkeypatch, **where):

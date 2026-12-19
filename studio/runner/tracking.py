@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,13 @@ def _clean(metrics: dict[str, Any]) -> dict[str, float]:
         if math.isfinite(f):
             out[k] = f
     return out
+
+
+def mlflow_name(key: str) -> str:
+    """MLflow accepts letters, digits, _ - . / and spaces in metric names; class and metric names
+    can hold anything (e.g. "F1 (macro)"). Spaces and slashes become _ as well, to keep names flat."""
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", key).strip("_")
+    return name or "metric"
 
 
 class JsonlTracker(Tracker):
@@ -78,10 +87,13 @@ class MlflowTracker(Tracker):
         self.mlflow.log_params({k: str(v)[:500] for k, v in params.items()})
 
     def log_metrics(self, metrics: dict[str, float], step: int | None = None) -> None:
-        # MLflow metric names can't contain some characters used in class names.
-        clean = {k.replace(" ", "_").replace("/", "_"): v for k, v in _clean(metrics).items()}
-        if clean:
+        clean = {mlflow_name(k): v for k, v in _clean(metrics).items()}
+        if not clean:
+            return
+        try:
             self.mlflow.log_metrics(clean, step=step)
+        except Exception as e:  # metrics.jsonl has every number; a tracking hiccup must not fail the run
+            print(f"Warning: MLflow didn't take these metrics ({type(e).__name__}: {e})", file=sys.stderr)
 
     def log_artifact(self, path: Path) -> None:
         if path.is_dir():

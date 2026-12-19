@@ -28,6 +28,7 @@ dependencies = [
     "fastapi>=0.115",       # MIT
     "python-multipart>=0.0.18",  # Apache-2.0 (file uploads: Try it)
     "uvicorn>=0.30",        # BSD-3-Clause (serves the API)
+    "timm>=1.0.15",         # Apache-2.0 (image classification models: the timm plug-in)
 ]
 
 [project.optional-dependencies]

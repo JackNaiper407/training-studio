@@ -254,3 +254,26 @@ def test_compute_entries_keep_adapter_settings(api):
     assert r.status_code == 201, r.text
     c = {x["id"]: x for x in api.get("/api/compute").json()}["gpu-box"]
     assert c["config"] == {"host": "gpu-box.local"} and c["state"] == "unavailable"
+
+
+# --------------------------------------------------------------------------- classification runs (Step 6)
+def test_classification_run_takes_images_only_and_reports_classes(api, folder_dataset):
+    folder = write_run(api.backend.home / "runs" / "c1", task="classification",
+                       model={"id": "vit", "ref": "google/vit-base-patch16-224", "plugin": "hf"},
+                       dataset={"path": str(folder_dataset), "format": "Folder per class"})
+    (folder / "model").mkdir()
+    assert api.get("/api/runs/c1").json()["try_media"] == ["image"]
+
+    r = api.post("/api/runs/c1/predict", files={"file": ("cam.mp4", b"x", "video/mp4")})
+    assert r.status_code == 422 and "image for this classification model" in r.json()["detail"]["message"]
+
+    job = api.post("/api/runs/c1/predict", files={"file": ("a.jpg", b"x", "image/jpeg")}).json()
+    api.backend.worker.tick()
+    out = Path(job["args"]["out"])
+    (out / "classifications.json").write_text(json.dumps({"images": [
+        {"file": str(out / "input" / "a.jpg"), "label": "red", "score": 0.9, "top": [{"label": "red", "score": 0.9}]}
+    ]}), encoding="utf-8")
+    fake().codes[fake().started[-1].id] = 0
+    api.backend.worker.tick()
+    done = api.get(f"/api/jobs/{job['id']}").json()
+    assert done["result"]["what"] == "classes" and done["result"]["summary"]["images"][0]["file"] == "a.jpg"

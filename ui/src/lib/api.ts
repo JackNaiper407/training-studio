@@ -1,7 +1,7 @@
 // The only way the UI talks to the backend (CLAUDE.md §3: the UI never does work itself).
 
 import type {
-  Analysis,
+  AnyAnalysis,
   CompareResult,
   Compute,
   ConfigCheck,
@@ -81,7 +81,7 @@ export const api = {
 
   // Data
   checkDataset: (id: string) => request<DatasetCheck>("GET", `/api/datasets/${encodeURIComponent(id)}/check`),
-  checkFolder: (path: string) => request<DatasetCheck>("POST", "/api/data/check", { path }),
+  checkFolder: (path: string, format?: string) => request<DatasetCheck>("POST", "/api/data/check", { path, format }),
   samples: (id: string, split: string, offset = 0, label?: string) =>
     request<Samples>(
       "GET",
@@ -91,7 +91,7 @@ export const api = {
     request<{ kind: string; file: string; entry: Record<string, unknown> }>("POST", `/api/registry/${kind}`, entry),
 
   // Evaluate / Compare
-  analysis: (id: string) => request<Analysis>("GET", `/api/runs/${encodeURIComponent(id)}/analysis`),
+  analysis: (id: string) => request<AnyAnalysis>("GET", `/api/runs/${encodeURIComponent(id)}/analysis`),
   startAnalysis: (id: string) => request<Job>("POST", `/api/runs/${encodeURIComponent(id)}/analysis`),
   compare: (ids: string[]) => request<CompareResult>("GET", `/api/compare?${q({ ids: ids.join(",") })}`),
 

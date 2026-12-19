@@ -95,7 +95,7 @@ def tiny_run(tiny_detector, tmp_path_factory):
 def test_predict_images_with_a_run(tiny_run, tmp_path):
     run_dir, data = tiny_run
     model = load_model(run_dir, "cpu")
-    assert model.kind == "run" and model.detector.labels == ["cigarette", "smoking"]
+    assert model.kind == "run" and model.predictor.labels == ["cigarette", "smoking"]
     what, out, summary = predict(model, data / "test", tmp_path / "p", threshold=0.0)
     assert what == "images" and len(summary["images"]) == 3
     assert all((out / i["annotated"]).exists() for i in summary["images"])
@@ -115,7 +115,7 @@ def test_export_onnx_and_predict_with_the_bundle(tiny_run, tmp_path):
     from PIL import Image
 
     imgs = [np.asarray(Image.open(p).convert("RGB")) for p in sorted((data / "test").glob("*.jpg"))]
-    torch_dets = load_model(run_dir, "cpu").detector.detect(imgs, threshold=0.0)
+    torch_dets = load_model(run_dir, "cpu").predictor.detect(imgs, threshold=0.0)
     onnx_dets = OnnxDetector(bundle).detect(imgs, threshold=0.0)
     for a, b in zip(torch_dets, onnx_dets):
         assert len(a) == len(b) == meta["top_k"] == 20      # the tiny test model has 20 queries

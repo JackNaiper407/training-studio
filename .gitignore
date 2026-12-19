@@ -53,3 +53,4 @@ mlflow.db
 
 # Backend: job database and queued configs (per machine)
 /.studio/
+*.tsbuildinfo

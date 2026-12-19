@@ -175,7 +175,7 @@ class Backend:
     def estimate_for(self, cfg: RunConfig) -> tuple[Any, dict[str, Any], list[str]]:
         """Resolve a config and estimate it. Data problems are returned as warnings, not raised."""
         from studio.core.config import resolve_run
-        from studio.data.coco import DataError, summarize
+        from studio.data import DataError, summarize
 
         run = resolve_run(cfg, self.registry)
         counts, data_warnings = None, []
@@ -183,7 +183,8 @@ class Backend:
             path = self.home / run.dataset.path
             if path.is_dir():
                 try:
-                    counts = {k: v["images"] for k, v in summarize(path, check_files=False).splits.items()}
+                    counts = {k: v["images"] for k, v in
+                              summarize(path, run.dataset.format, check_files=False).splits.items()}
                 except DataError as e:
                     data_warnings += e.problems
             else:
@@ -296,7 +297,7 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
     @app.get("/api/datasets/{dataset_id}/check")
     def dataset_check(dataset_id: str):
         """Read the dataset's files: images and boxes per split, classes, problems (the Data screen)."""
-        from studio.data.coco import DataError, summarize
+        from studio.data import DataError, summarize
 
         d = backend.registry.dataset(dataset_id)
         if d is None:
@@ -304,10 +305,10 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
         if not d.path:
             raise _problems(422, "the dataset has no path", [f"set 'path' for '{d.id}' in registry/datasets.json"])
         try:
-            s = summarize(backend.home / d.path)
+            s = summarize(backend.home / d.path, d.format)
         except DataError as e:
             raise _problems(422, f"{d.path} can't be used", e.problems) from None
-        return {"id": d.id, "path": d.path, "format": d.format, "splits": s.splits, "classes": s.classes,
+        return {"id": d.id, "path": d.path, "format": s.format, "splits": s.splits, "classes": s.classes,
                 "ignored_categories": s.dropped_categories, "warnings": s.warnings}
 
     # ------------------------------------------------------------------ configs and estimates
@@ -358,13 +359,13 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
     @app.post("/api/runs", status_code=201)
     def create_run(body: ConfigBody):
         """Check a config and queue it for training on its compute (the Start button)."""
-        from studio.data.coco import DataError, summarize
+        from studio.data import DataError, summarize
         from studio.runner.train import prepare
 
         cfg = backend.parse_config(body)
         run = prepare(cfg, backend.registry, base=backend.home)        # raises ConfigError
         try:
-            summarize(backend.home / run.dataset.path, check_files=False)
+            summarize(backend.home / run.dataset.path, run.dataset.format, check_files=False)
         except DataError as e:
             raise _problems(422, f"the dataset at {run.dataset.path} can't be trained on", e.problems) from None
         status = backend.compute_status(run.compute.id)

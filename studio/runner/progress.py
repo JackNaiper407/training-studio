@@ -86,14 +86,16 @@ def stop_requested(run_dir: Path) -> bool:
     return (Path(run_dir) / STOP_FILE).exists()
 
 
-def clear_stale_stop(run_dir: Path, session_start: float) -> None:
-    """Remove a stop request made before this session started (the one that ended the previous session).
-    A newer one stays: Stop was pressed while this session was starting up."""
+def clear_stale_stop(run_dir: Path) -> None:
+    """Remove a stop request left by an earlier session of this run (one that crashed or lost power before acting
+    on it; a session that handles a stop deletes it). A request is stale when it is no newer than that session's
+    last progress update. Clock time isn't used: Windows timestamps tick in ~15 ms steps, and a request made while
+    Python was still starting up is older than any time the runner could take, yet meant for this session."""
     path = Path(run_dir) / STOP_FILE
     try:
-        if path.stat().st_mtime < session_start:
+        if path.stat().st_mtime <= (Path(run_dir) / PROGRESS_FILE).stat().st_mtime:
             path.unlink()
-    except FileNotFoundError:
+    except FileNotFoundError:  # no stop request, or no earlier session (a new run): keep what's there
         pass
 
 

@@ -195,6 +195,8 @@ export interface RunView {
   finished: string | null;
   seconds: number | null;
   task: string | null;
+  /** What Try it accepts for this run's task ("image", "video"); empty when Try it and Evaluate's mistakes can't run it. */
+  try_media?: ("image" | "video")[];
   model: { id?: string; ref?: string; name?: string; plugin?: string; license?: string } | null;
   dataset: { id?: string; name?: string; path?: string; license?: string } | null;
   compute: string | null;
@@ -228,7 +230,9 @@ export interface RunView {
 export interface DatasetCheck {
   id?: string;
   path: string;
-  splits: Record<string, { images: number; boxes: number; empty: number }>;
+  format?: string;
+  /** boxes / empty only for detection formats; classification splits have images and classes. */
+  splits: Record<string, { images: number; boxes?: number; empty?: number; classes?: Record<string, number> }>;
   classes: Record<string, number>;
   ignored_categories: string[];
   warnings: string[];
@@ -246,7 +250,7 @@ export interface Samples {
   total: number;
   offset: number;
   classes: string[];
-  images: { file: string; width: number | null; height: number | null; boxes: Box[] }[];
+  images: { file: string; width: number | null; height: number | null; boxes: Box[]; label?: string }[];
 }
 
 // ---------------------------------------------------------------- Evaluate screen
@@ -265,6 +269,7 @@ export interface AnalysisImage {
 }
 
 export interface Analysis {
+  task?: "detection";
   split: string;
   conf_threshold: number;
   iou_threshold: number;
@@ -274,6 +279,35 @@ export interface Analysis {
   created: string;
   images: AnalysisImage[];
 }
+
+/** A guess of an image classifier: a class name and its score (0-1). */
+export interface Guess {
+  label: string;
+  score: number;
+}
+
+export interface ClassAnalysisImage {
+  file: string;
+  truth: string;
+  predicted: string;
+  score: number;
+  truth_score: number;
+  correct: boolean;
+  top: Guess[];
+}
+
+/** analysis.json of a classification run: rows = true class, cols = predicted class. */
+export interface ClassAnalysis {
+  task: "classification";
+  split: string;
+  labels: string[];
+  matrix: { rows: string[]; cols: string[]; counts: number[][] };
+  totals: { images: number; wrong: number };
+  created: string;
+  images: ClassAnalysisImage[];
+}
+
+export type AnyAnalysis = Analysis | ClassAnalysis;
 
 // ---------------------------------------------------------------- jobs (export, predict, analyze)
 export interface Segment {
@@ -285,7 +319,24 @@ export interface Segment {
   peak_score: number;
 }
 
-export interface PredictResult {
+export interface ClassifiedImage {
+  file: string;
+  width: number;
+  height: number;
+  label: string;
+  score: number;
+  alert: boolean;
+  top: Guess[];
+}
+
+export type PredictResult = DetectResult | ClassifyResult;
+
+export interface ClassifyResult {
+  what: "classes";
+  summary: { model?: string; alert_classes?: string[] | null; images: ClassifiedImage[] };
+}
+
+export interface DetectResult {
   what: "images" | "video";
   summary: {
     threshold?: number;

@@ -75,6 +75,7 @@ class DatasetSummary:
     classes: dict[str, int] = field(default_factory=dict)            # class -> boxes in train
     dropped_categories: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    format: str = "COCO JSON"
 
 
 def find_split(root: str | Path, split: str) -> Path | None:

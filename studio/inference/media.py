@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from studio.inference.base import Detection, Detector
+from studio.inference.base import Classifier, Detection, Detector
 from studio.inference.smoothing import EventTracker, timecode
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
@@ -48,8 +48,10 @@ def draw(frame: np.ndarray, dets: list[Detection], alert: set[str] | None, banne
                     cv2.LINE_AA)
 
 
-def list_images(folder: Path) -> list[Path]:
-    return sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS)
+def list_images(folder: Path, recursive: bool = False) -> list[Path]:
+    """Images in `folder`; with `recursive`, also in its sub-folders (e.g. a folder-per-class split)."""
+    found = folder.rglob("*") if recursive else folder.iterdir()
+    return sorted(p for p in found if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS)
 
 
 def predict_images(detector: Detector, paths: list[Path], out_dir: Path, threshold: float = 0.5,
@@ -74,6 +76,26 @@ def predict_images(detector: Detector, paths: list[Path], out_dir: Path, thresho
     summary = {"model": detector.source, "threshold": threshold,
                "alert_classes": sorted(alert) if alert is not None else None, "images": results}
     (out_dir / "detections.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
+def classify_images(classifier: Classifier, paths: list[Path], out_dir: Path, alert: list[str] | None = None,
+                    batch: int = 8, top_k: int = 5) -> dict[str, Any]:
+    """Each image's best guesses, written to classifications.json (no annotated copies: the answer is one label)."""
+    from PIL import Image
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for i in range(0, len(paths), batch):
+        chunk = paths[i:i + batch]
+        rgbs = [np.array(Image.open(p).convert("RGB")) for p in chunk]
+        for p, rgb, guesses in zip(chunk, rgbs, classifier.classify(rgbs, top_k)):
+            results.append({"file": str(p), "width": rgb.shape[1], "height": rgb.shape[0],
+                            "label": guesses[0].label, "score": round(guesses[0].score, 4),
+                            "alert": bool(alert) and guesses[0].label in alert,
+                            "top": [g.to_json() for g in guesses]})
+    summary = {"model": classifier.source, "alert_classes": sorted(alert) if alert else None, "images": results}
+    (out_dir / "classifications.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
 
 

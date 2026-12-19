@@ -28,6 +28,7 @@ from typing import Any, Callable
 from studio.core.config import ConfigError, ResolvedRun, RunConfig, dump_run_config, load_run_config, resolve_run
 from studio.core.licenses import DESCRIPTION
 from studio.core.registry import Registry, load_registry
+from studio.data import SUPPORTED_FORMATS
 
 
 @dataclass
@@ -37,9 +38,6 @@ class RunResult:
     eval: dict[str, Any] | None = None
     error: str | None = None
     warnings: list[str] = field(default_factory=list)
-
-
-SUPPORTED_FORMATS = {"COCO JSON"}  # dataset readers available so far; more come with their tasks
 
 
 def _versions() -> dict[str, str]:
@@ -125,12 +123,11 @@ def train(
 
     The config's `compute` is recorded but not acted on here: sending a run to another machine is the
     backend's job (Step 4), and on that machine it runs this same function."""
-    from studio.data.coco import summarize
+    from studio.data import summarize
     from studio.plugins.frameworks import load_framework
     from studio.runner.device import resolve_device
     from studio.runner.resume import RunLock
 
-    session_start = time.time()  # stop requests older than this belong to an earlier session
     if (config is None) == (resume is None):
         raise ValueError("give either a config (new run) or resume=<run folder>, not both")
     if resume is not None and run_dir is not None:
@@ -148,7 +145,7 @@ def train(
     framework = load_framework(run.plugin)       # fails early if the plug-in can't train
     device = resolve_device(cfg.device)
     data_root = Path(run.dataset.path)
-    data = summarize(data_root)                  # raises DataError for a broken dataset
+    data = summarize(data_root, run.dataset.format)  # raises DataError for a broken dataset
 
     if resume is None:
         name = cfg.name or f"{run.model.id or 'model'}-{run.dataset.id or 'data'}"
@@ -164,14 +161,13 @@ def train(
     lock = RunLock(run_dir).acquire()            # raises RunBusy if another process is training into it
 
     try:
-        return _train_locked(run, framework, device, data, run_dir, name, prev, resume is not None, log, progress,
-                             session_start)
+        return _train_locked(run, framework, device, data, run_dir, name, prev, resume is not None, log, progress)
     finally:
         lock.release()
 
 
 def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path, name: str, prev: dict[str, Any],
-                  resuming: bool, log: Callable[[str], None], progress: bool, session_start: float) -> RunResult:
+                  resuming: bool, log: Callable[[str], None], progress: bool) -> RunResult:
     from studio.plugins.frameworks import RunContext, StopRequested
     from studio.runner.device import describe
     from studio.runner.progress import ProgressWriter, clear_stale_stop, clear_stop, stop_requested
@@ -180,7 +176,7 @@ def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path,
 
     cfg = run.config
     data_root = Path(run.dataset.path)
-    clear_stale_stop(run_dir, session_start)
+    clear_stale_stop(run_dir)  # before this session writes progress.json
     prog = ProgressWriter(run_dir)
     prog.update(force=True, phase="preparing", step=None, total_steps=None, eta_seconds=None)
     ckpt = None
@@ -205,7 +201,8 @@ def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path,
         "started": prev.get("started") or datetime.now().isoformat(timespec="seconds"),
         "task": run.task.id,
         "model": {"id": run.model.id, "ref": run.model.ref, "plugin": run.plugin.id, "license": run.model.license},
-        "dataset": {"id": run.dataset.id, "path": data_root.as_posix(), "license": run.dataset.license,
+        "dataset": {"id": run.dataset.id, "path": data_root.as_posix(), "format": run.dataset.format,
+                    "license": run.dataset.license,
                     "splits": data.splits, "classes": data.classes},
         "license_class": run.license_class,
         "alert_classes": run.dataset.alert_classes,

@@ -1,14 +1,15 @@
-// Try it: upload an image or a video and run a trained model on it. Images come back with boxes drawn;
-// videos come back with a timeline of the moments the alert classes were seen.
+// Try it: upload an image or a video and run a trained model on it. Detection: images come back with boxes drawn,
+// videos with a timeline of the moments the alert classes were seen. Classification: the model's best answers.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Square, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { RunPicker, useSelectedRun } from "@/components/RunPicker";
+import { HBars } from "@/components/viz";
 import { Badge, Button, Card, cn, inputClass, Label, Notice, PageHead, Spinner, StatusBadge } from "@/components/ui";
 import { api, ApiError, urls } from "@/lib/api";
-import { ACTIVE, when } from "@/lib/format";
-import type { Job, PredictResult, Segment } from "@/lib/types";
+import { ACTIVE, score, when } from "@/lib/format";
+import type { ClassifyResult, DetectResult, Job, PredictResult, Segment } from "@/lib/types";
 
 function size(bytes: number) {
   return bytes > 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`;
@@ -40,7 +41,7 @@ export function Timeline({ duration, segments, onSeek }: { duration: number; seg
   );
 }
 
-function VideoResult({ job, r }: { job: Job; r: PredictResult }) {
+function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
   const video = useRef<HTMLVideoElement>(null);
   const [playable, setPlayable] = useState(true);
   const s = r.summary;
@@ -124,7 +125,32 @@ function VideoResult({ job, r }: { job: Job; r: PredictResult }) {
   );
 }
 
-function ImageResult({ job, r }: { job: Job; r: PredictResult }) {
+function ClassResult({ job, r }: { job: Job; r: ClassifyResult }) {
+  return (
+    <div className="grid gap-4">
+      {r.summary.images.map((img) => (
+        <div key={img.file} className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(220px,1fr)]">
+          <img src={urls.jobFile(job.id, job.input!.file)} alt={`${img.file}: the model says ${img.label}`} className="max-h-[480px] w-full rounded-lg object-contain" />
+          <div>
+            <p className="mb-1 text-sm text-mute">The model says</p>
+            <p className="mb-3 text-2xl font-bold">
+              {img.label} <span className="text-lg font-semibold tabular-nums text-mute">{score(img.score)}</span>
+            </p>
+            {img.alert && (
+              <div className="mb-3">
+                <Badge tone="bad">Alert</Badge>
+              </div>
+            )}
+            <h3 className="mb-1 font-semibold">Its top answers</h3>
+            <HBars label="Scores of the model's top answers" rows={img.top.map((g) => ({ key: g.label, label: g.label, value: g.score }))} max={1} format={score} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ImageResult({ job, r }: { job: Job; r: DetectResult }) {
   return (
     <div className="grid gap-4">
       {(r.summary.images ?? []).map((img) => (
@@ -161,7 +187,8 @@ function Result({ job }: { job: Job }) {
       action={
         <span className="flex items-center gap-2">
           <span className="text-sm text-mute">
-            {when(job.created)} · score ≥ {job.conf}
+            {when(job.created)}
+            {r?.what !== "classes" && ` · score ≥ ${job.conf}`}
           </span>
           <StatusBadge status={job.status} />
         </span>
@@ -180,6 +207,7 @@ function Result({ job }: { job: Job }) {
       {job.status === "cancelled" && <p className="text-mute">Stopped.</p>}
       {job.status === "finished" && r?.what === "video" && <VideoResult job={job} r={r} />}
       {job.status === "finished" && r?.what === "images" && <ImageResult job={job} r={r} />}
+      {job.status === "finished" && r?.what === "classes" && <ClassResult job={job} r={r} />}
     </Card>
   );
 }
@@ -208,13 +236,17 @@ export default function TryIt() {
     },
   });
   const jobs = preds.data ?? [];
+  const media = run?.try_media ?? ["image", "video"];
+  const what = media.join(" or ");
+  // Class answers have no score cut-off: the model always gives its best guesses.
+  const scored = run?.task !== "classification";
   const current = jobs.find((j) => j.id === open) ?? jobs[0];
   const err = go.error as ApiError | null;
 
   return (
     <>
       <PageHead title="Try it" sub="Run a trained model on your own image or video. For video you get the moments it saw something, on a timeline." />
-      <RunPicker className="mb-4" filter={(r) => r.task === "detection"} />
+      <RunPicker className="mb-4" filter={(r) => Boolean(r.try_media?.length)} />
       {run && (
         <div className="grid gap-4">
           <Card title="Your file">
@@ -230,7 +262,7 @@ export default function TryIt() {
             >
               <Upload className="size-7 text-mute" aria-hidden />
               <p>
-                Drop an image or a video here, or{" "}
+                Drop {media.length > 1 ? "an image or a video" : `an ${what}`} here, or{" "}
                 <button type="button" className="font-semibold underline" onClick={() => input.current?.click()}>
                   choose a file
                 </button>
@@ -240,8 +272,8 @@ export default function TryIt() {
                 ref={input}
                 type="file"
                 className="sr-only"
-                accept="image/*,video/*,.mkv,.avi,.mpg,.mpeg,.wmv"
-                aria-label="Image or video"
+                accept={media.includes("video") ? "image/*,video/*,.mkv,.avi,.mpg,.mpeg,.wmv" : "image/*"}
+                aria-label={what[0].toUpperCase() + what.slice(1)}
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
               {file && (
@@ -251,6 +283,7 @@ export default function TryIt() {
               )}
             </div>
             <div className="mt-4 flex flex-wrap items-end gap-4">
+              {scored && (
               <div className="w-64">
                 <Label htmlFor="ti-conf">Minimum score: {conf.toFixed(2)}</Label>
                 <input
@@ -264,11 +297,12 @@ export default function TryIt() {
                   className={cn(inputClass, "min-h-0 border-0 px-0 accent-acc")}
                 />
               </div>
+              )}
               <Button variant="primary" disabled={!file} busy={go.isPending} onClick={() => go.mutate()}>
                 Run the model
               </Button>
             </div>
-            <p className="mt-2 text-sm text-mute">Lower the score to see more of what the model guesses; raise it for fewer false alarms.</p>
+            {scored && <p className="mt-2 text-sm text-mute">Lower the score to see more of what the model guesses; raise it for fewer false alarms.</p>}
             {err && (
               <div className="mt-3">
                 <Notice tone="bad">

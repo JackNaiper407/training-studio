@@ -77,3 +77,58 @@ def coco_dataset(tmp_path) -> Path:
 @pytest.fixture(scope="session")
 def tiny_detector(tmp_path_factory) -> Path:
     return make_tiny_detector(tmp_path_factory.mktemp("tiny-rtdetr"))
+
+
+SHAPES = {"red": (220, 40, 40), "green": (40, 200, 40), "blue": (40, 60, 220)}
+
+
+def make_folder_dataset(root: Path, counts=None, size=(48, 40), seed=0, val_folder="valid") -> Path:
+    """Folder-per-class dataset: train/<class>/*.jpg, valid/..., test/...; each class is a colour, so it's learnable."""
+    from PIL import Image
+
+    counts = counts or {"train": 4, val_folder: 2, "test": 2}
+    rng = random.Random(seed)
+    for split, n in counts.items():
+        for name, rgb in SHAPES.items():
+            folder = root / split / name
+            folder.mkdir(parents=True, exist_ok=True)
+            for i in range(n):
+                jitter = tuple(max(0, min(255, c + rng.randint(-20, 20))) for c in rgb)
+                Image.new("RGB", size, jitter).save(folder / f"{name}_{i:02d}.jpg")
+    return root
+
+
+def make_tiny_vit(folder: Path) -> Path:
+    """A ~10k-parameter random ViT for 32x32 images (so 224 training also tests position-embedding interpolation)."""
+    from transformers import ViTConfig, ViTForImageClassification, ViTImageProcessor
+
+    ViTForImageClassification(ViTConfig(image_size=32, patch_size=8, hidden_size=16, num_hidden_layers=1,
+                                         num_attention_heads=2, intermediate_size=32, num_labels=5)).save_pretrained(folder)
+    ViTImageProcessor(size={"height": 32, "width": 32}).save_pretrained(folder)
+    return folder
+
+
+def make_tiny_timm(folder: Path) -> Path:
+    """A random timm resnet10t saved the way the Hub stores timm models (transformers' timm wrapper)."""
+    from transformers import TimmWrapperConfig, TimmWrapperForImageClassification, TimmWrapperImageProcessor
+
+    pre = {"input_size": [3, 64, 64], "mean": [0.5, 0.5, 0.5], "std": [0.25, 0.25, 0.25], "num_classes": 7}
+    config = TimmWrapperConfig(architecture="resnet10t", num_labels=7, pretrained_cfg=pre)
+    TimmWrapperForImageClassification(config).save_pretrained(folder)
+    TimmWrapperImageProcessor(pretrained_cfg=pre).save_pretrained(folder)
+    return folder
+
+
+@pytest.fixture
+def folder_dataset(tmp_path) -> Path:
+    return make_folder_dataset(tmp_path / "cls-data")
+
+
+@pytest.fixture(scope="session")
+def tiny_vit(tmp_path_factory) -> Path:
+    return make_tiny_vit(tmp_path_factory.mktemp("tiny-vit"))
+
+
+@pytest.fixture(scope="session")
+def tiny_timm(tmp_path_factory) -> Path:
+    return make_tiny_timm(tmp_path_factory.mktemp("tiny-timm"))

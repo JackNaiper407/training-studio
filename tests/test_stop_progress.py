@@ -18,9 +18,9 @@ def stop_at(monkeypatch, step):
     """Request a stop (as the backend does: a .stop file in the run folder) once training reaches `step`."""
     from transformers import TrainerCallback
 
-    import studio.plugins.frameworks.hf.detection as det
+    import studio.plugins.frameworks.hf.common as det
 
-    original = det._callbacks
+    original = det.callbacks
 
     def callbacks(ctx, patience):
         class PressStop(TrainerCallback):
@@ -30,7 +30,7 @@ def stop_at(monkeypatch, step):
 
         return [PressStop(), *original(ctx, patience)]
 
-    monkeypatch.setattr(det, "_callbacks", callbacks)
+    monkeypatch.setattr(det, "callbacks", callbacks)
 
 
 def test_finished_run_writes_progress(tiny_detector, coco_dataset, tmp_path):
@@ -93,6 +93,8 @@ def test_stop_pressed_while_starting_up_is_kept_but_old_ones_are_not(tiny_detect
 
     target = tmp_path / "runs" / "starting"
     request_stop(target)                       # before the run folder even exists
+    early = time.time() - 5                    # pressed while Python was still starting up
+    os.utime(target / ".stop", (early, early))
     r = train(config(tiny_detector, coco_dataset, tmp_path / "x"), run_dir=target, **QUIET)
     assert r.status == "stopped"
     assert (target / "checkpoints" / "checkpoint-1").is_dir()
@@ -104,3 +106,25 @@ def test_stop_pressed_while_starting_up_is_kept_but_old_ones_are_not(tiny_detect
     r = train(resume=target, **QUIET)
     assert r.status == "finished", r.error
     assert not (target / ".stop").exists()
+
+
+def test_stale_stop_is_judged_by_the_runs_last_progress_not_the_clock(tmp_path):
+    import os
+
+    from studio.runner.progress import PROGRESS_FILE, clear_stale_stop
+
+    run = tmp_path / "run"
+    request_stop(run)
+    clear_stale_stop(run)                      # new run: no earlier session, so the request stays
+    assert (run / ".stop").exists()
+
+    (run / PROGRESS_FILE).write_text("{}", encoding="utf-8")
+    os.utime(run / ".stop", (1000, 1000))      # older than the earlier session's last progress
+    os.utime(run / PROGRESS_FILE, (2000, 2000))
+    clear_stale_stop(run)
+    assert not (run / ".stop").exists()
+
+    request_stop(run)                          # newer than that: pressed for this session, kept
+    os.utime(run / ".stop", (3000, 3000))
+    clear_stale_stop(run)
+    assert (run / ".stop").exists()

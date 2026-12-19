@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from studio.core.licenses import DESCRIPTION, needs_export_confirmation
 from studio.core.registry import Registry, load_registry
-from studio.inference.base import Detector
+from studio.inference.base import Classifier, Detector
 from studio.inference.onnx_detector import META_FILE
 
 
@@ -30,7 +30,7 @@ class LicenseConfirmationNeeded(RuntimeError):
 
 @dataclass
 class LoadedModel:
-    detector: Detector
+    predictor: Detector | Classifier  # boxes for detection, class guesses for classification
     kind: str                       # "run" | "onnx"
     path: Path                      # the run folder or the bundle folder
     task: str
@@ -96,19 +96,26 @@ def run_data_root(run_dir: Path) -> Path:
 def load_model(path: str | Path, device: str = "auto", registry: Registry | None = None) -> LoadedModel:
     kind, where = locate(path)
     if kind == "onnx":
-        from studio.inference.onnx_detector import OnnxDetector
+        meta = _read_json(where / META_FILE)
+        task = meta.get("task", "detection")
+        if task == "classification":
+            from studio.inference.onnx_classifier import OnnxClassifier
 
-        det = OnnxDetector(where)
-        meta = det.meta
-        return LoadedModel(det, kind, where, meta.get("task", "detection"), meta.get("license_class", "grey"),
-                           meta.get("alert_classes"))
+            pred = OnnxClassifier(where)
+        else:
+            from studio.inference.onnx_detector import OnnxDetector
+
+            pred = OnnxDetector(where)
+        return LoadedModel(pred, kind, where, task, meta.get("license_class", "grey"), meta.get("alert_classes"))
 
     from studio.runner.device import resolve_device
 
     info = _read_json(where / "run.json")
     task = info.get("task", "detection")
-    det = _framework(info, registry).detector(where / "model", task, resolve_device(device))
-    return LoadedModel(det, kind, where, task, info.get("license_class", "grey"), _run_alert_classes(info, registry))
+    fw = _framework(info, registry)
+    make = fw.classifier if task == "classification" else fw.detector
+    pred = make(where / "model", task, resolve_device(device))
+    return LoadedModel(pred, kind, where, task, info.get("license_class", "grey"), _run_alert_classes(info, registry))
 
 
 def predict(model: LoadedModel, input_path: str | Path, out_dir: str | Path | None = None, threshold: float = 0.5,
@@ -118,36 +125,59 @@ def predict(model: LoadedModel, input_path: str | Path, out_dir: str | Path | No
     """Run on an image, a folder of images or a video. Returns (what, output folder, summary)."""
     from studio.inference import media
 
-    if model.task != "detection":
-        raise NotImplementedError(f"`studio predict` supports detection models so far, not '{model.task}'.")
     src = Path(input_path)
     if not src.exists():
         raise FileNotFoundError(f"{src}: not found")
-    alert = alert_classes if alert_classes is not None else model.alert_classes
-    unknown = sorted(set(alert or []) - set(model.detector.labels))
-    if unknown:
-        raise ValueError(f"alert classes {unknown} aren't classes of this model {model.detector.labels}")
-    alert_set = set(alert) if alert else None
-
     if out_dir is None:
         base = model.path / "predictions" if model.kind == "run" else Path("predictions")
         out_dir = base / f"{src.stem}-{datetime.now():%Y%m%d-%H%M%S}"
     out = Path(out_dir)
 
+    if isinstance(model.predictor, Classifier):
+        images = media.list_images(src, recursive=True) if src.is_dir() else [src]
+        if src.is_dir() and not images:
+            raise ValueError(f"{src}: no images found ({', '.join(sorted(media.IMAGE_EXTENSIONS))})")
+        if not src.is_dir() and src.suffix.lower() not in media.IMAGE_EXTENSIONS:
+            raise ValueError(f"{src}: classification models take images ({', '.join(sorted(media.IMAGE_EXTENSIONS))})"
+                             f"; video isn't supported for them yet")
+        return "classes", out, media.classify_images(model.predictor, images, out, alert_classes or model.alert_classes)
+
+    if model.task != "detection":
+        raise NotImplementedError(f"`studio predict` supports detection and classification models, not '{model.task}'.")
+    alert = alert_classes if alert_classes is not None else model.alert_classes
+    unknown = sorted(set(alert or []) - set(model.predictor.labels))
+    if unknown:
+        raise ValueError(f"alert classes {unknown} aren't classes of this model {model.predictor.labels}")
+    alert_set = set(alert) if alert else None
+
     if src.is_dir():
         images = media.list_images(src)
         if not images:
             raise ValueError(f"{src}: no images found ({', '.join(sorted(media.IMAGE_EXTENSIONS))})")
-        return "images", out, media.predict_images(model.detector, images, out, threshold, alert_set)
+        return "images", out, media.predict_images(model.predictor, images, out, threshold, alert_set)
     ext = src.suffix.lower()
     if ext in media.IMAGE_EXTENSIONS:
-        return "images", out, media.predict_images(model.detector, [src], out, threshold, alert_set)
+        return "images", out, media.predict_images(model.predictor, [src], out, threshold, alert_set)
     if ext in media.VIDEO_EXTENSIONS:
-        return "video", out, media.predict_video(model.detector, src, out, threshold, checks_per_second, window,
+        return "video", out, media.predict_video(model.predictor, src, out, threshold, checks_per_second, window,
                                                   min_hits, alert_set, progress, log)
     raise ValueError(f"{src}: unsupported file type '{ext}'. Images: {sorted(media.IMAGE_EXTENSIONS)}; "
                      f"videos: {sorted(media.VIDEO_EXTENSIONS)}")
 
+
+BUNDLE_IO = {
+    "detection": """  model.onnx         input  pixel_values  float32 (batch, 3, {h}, {w})
+                     output logits        float32 (batch, {top_k}, {n_classes})   sigmoid -> class scores
+                            pred_boxes    float32 (batch, {top_k}, 4)             cx, cy, w, h relative to the image""",
+    "classification": """  model.onnx         input  pixel_values  float32 (batch, 3, {h}, {w})
+                     output logits        float32 (batch, {n_classes})            softmax -> class scores""",
+}
+BUNDLE_POST = {
+    "detection": """Post-processing: sigmoid on logits, take the top {top_k} (query, class) pairs, keep scores above your threshold,
+convert boxes to pixels of the original image.""",
+    "classification": "Post-processing: softmax over the logits; the highest score is the answer (labels in studio-onnx.json).",
+}
+BUNDLE_RUNNER = {"detection": "onnx_detector.py", "classification": "onnx_classifier.py"}
 
 BUNDLE_README = """{title}
 
@@ -155,19 +185,16 @@ Exported by Training Studio from run {run} on {created}.
 License class: {license_class} ({license_desc}). See LICENSE-NOTE.txt before shipping it.
 
 Files
-  model.onnx         input  pixel_values  float32 (batch, 3, {h}, {w})
-                     output logits        float32 (batch, {top_k}, {n_classes})   sigmoid -> class scores
-                            pred_boxes    float32 (batch, {top_k}, 4)             cx, cy, w, h relative to the image
+{io}
   studio-onnx.json   labels, input size, preprocessing, alert classes, license
 
 Preprocessing: RGB image, resized to {w}x{h} (bilinear), pixel values x {rescale}{normalize}, channels first.
-Post-processing: sigmoid on logits, take the top {top_k} (query, class) pairs, keep scores above your threshold,
-convert boxes to pixels of the original image.
+{post}
 
 Run it with Training Studio (no PyTorch needed):
-  studio predict <this folder> --input video.mp4
+  studio predict <this folder> --input {example}
 
-Or in your own code: studio/inference/onnx_detector.py (numpy + Pillow + onnxruntime) does all of the above.
+Or in your own code: studio/inference/{runner} (numpy + Pillow + onnxruntime) does all of the above.
 """
 
 
@@ -200,8 +227,10 @@ def export_model(run_path: str | Path, fmt: str = "onnx", out_dir: str | Path | 
     log(f"Exporting {run_dir.name} to {fmt} ...")
     meta = fw.export(run_dir / "model", task, fmt, out, log)
 
-    model_cfg = _read_json(run_dir / "model" / "config.json")
-    labels = [model_cfg["id2label"][str(i)] for i in range(len(model_cfg["id2label"]))]
+    labels = (info.get("train") or {}).get("labels")
+    if not labels:
+        model_cfg = _read_json(run_dir / "model" / "config.json")
+        labels = model_cfg.get("label_names") or [model_cfg["id2label"][str(i)] for i in range(len(model_cfg["id2label"]))]
     meta = {
         "format_version": 1,
         "format": fmt,
@@ -221,10 +250,13 @@ def export_model(run_path: str | Path, fmt: str = "onnx", out_dir: str | Path | 
     if (run_dir / "LICENSE-NOTE.txt").exists():
         shutil.copy2(run_dir / "LICENSE-NOTE.txt", out / "LICENSE-NOTE.txt")
     norm = meta.get("normalize")
+    kind = task if task in BUNDLE_IO else "detection"
+    sizes = {"h": meta["image_size"][0], "w": meta["image_size"][1], "top_k": meta.get("top_k"), "n_classes": len(labels)}
     (out / "README.txt").write_text(BUNDLE_README.format(
         title=f"{info.get('name', run_dir.name)}: {task} model ({', '.join(labels)})",
         run=run_dir.name, created=meta["created"], license_class=lic, license_desc=DESCRIPTION.get(lic, lic),
-        h=meta["image_size"][0], w=meta["image_size"][1], top_k=meta["top_k"], n_classes=len(labels),
+        io=BUNDLE_IO[kind].format(**sizes), post=BUNDLE_POST[kind].format(**sizes), runner=BUNDLE_RUNNER[kind],
+        example="video.mp4" if kind == "detection" else "photo.jpg", h=sizes["h"], w=sizes["w"],
         rescale=f"{meta['rescale_factor']:.6g}",
         normalize=f", then (x - {norm['mean']}) / {norm['std']}" if norm else " (no mean/std normalization)",
     ), encoding="utf-8")

@@ -37,6 +37,8 @@ function Problems({ error }: { error: unknown }) {
 }
 
 function FileStats({ check }: { check: DatasetCheck }) {
+  // Detection formats count boxes; folder-per-class datasets count images per class.
+  const boxes = Object.values(check.splits).some((v) => v.boxes !== undefined);
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div>
@@ -46,8 +48,8 @@ function FileStats({ check }: { check: DatasetCheck }) {
             <tr>
               <th className="py-1.5 pr-3 font-semibold">Split</th>
               <th className="py-1.5 pr-3 font-semibold">Images</th>
-              <th className="py-1.5 pr-3 font-semibold">Boxes</th>
-              <th className="py-1.5 font-semibold">Images with no boxes</th>
+              {boxes && <th className="py-1.5 pr-3 font-semibold">Boxes</th>}
+              {boxes && <th className="py-1.5 font-semibold">Images with no boxes</th>}
             </tr>
           </thead>
           <tbody>
@@ -55,8 +57,8 @@ function FileStats({ check }: { check: DatasetCheck }) {
               <tr key={k} className="border-t border-line">
                 <td className="py-1.5 pr-3">{SPLIT_NAME[k] ?? k}</td>
                 <td className="py-1.5 pr-3 tabular-nums">{v.images}</td>
-                <td className="py-1.5 pr-3 tabular-nums">{v.boxes}</td>
-                <td className="py-1.5 tabular-nums">{v.empty}</td>
+                {boxes && <td className="py-1.5 pr-3 tabular-nums">{v.boxes}</td>}
+                {boxes && <td className="py-1.5 tabular-nums">{v.empty}</td>}
               </tr>
             ))}
           </tbody>
@@ -64,8 +66,8 @@ function FileStats({ check }: { check: DatasetCheck }) {
         {!check.splits.test && <p className="mt-2 text-sm text-mute">No test split: scores will use the validation images.</p>}
       </div>
       <div>
-        <h3 className="mb-2 font-semibold">Class balance (boxes in the training images)</h3>
-        <HBars label="Boxes per class" rows={Object.entries(check.classes).map(([k, v]) => ({ key: k, label: k, value: v }))} />
+        <h3 className="mb-2 font-semibold">Class balance ({boxes ? "boxes in the training images" : "training images per class"})</h3>
+        <HBars label={boxes ? "Boxes per class" : "Images per class"} rows={Object.entries(check.classes).map(([k, v]) => ({ key: k, label: k, value: v }))} />
       </div>
     </div>
   );
@@ -108,7 +110,7 @@ function Preview({ ds, splits }: { ds: Dataset; splits: string[] }) {
   const classes = q.data?.classes ?? [];
   const color = (l: string) => SERIES[classes.indexOf(l)] ?? "var(--box-ok)";
   return (
-    <Card title="Images and their boxes">
+    <Card title="Sample images">
       <div className="mb-3 flex flex-wrap gap-3">
         <div className="w-44">
           <Label htmlFor="pv-split">Split</Label>
@@ -148,10 +150,10 @@ function Preview({ ds, splits }: { ds: Dataset; splits: string[] }) {
                   height={img.height}
                   boxes={img.boxes}
                   colorFor={(b) => color(b.label)}
-                  alt={`${img.file}: ${img.boxes.map((b) => b.label).join(", ") || "no boxes"}`}
+                  alt={`${img.file}: ${img.label ?? (img.boxes.map((b) => b.label).join(", ") || "no boxes")}`}
                 />
                 <figcaption className="mt-1 truncate text-[12px] text-mute" title={img.file}>
-                  {img.boxes.length ? img.boxes.map((b) => b.label).join(", ") : "no boxes"}
+                  {img.label ?? (img.boxes.length ? img.boxes.map((b) => b.label).join(", ") : "no boxes")}
                 </figcaption>
               </figure>
             ))}
@@ -174,7 +176,8 @@ function AddDataset({ onAdded }: { onAdded: (id: string) => void }) {
   const tasks = reg.data?.tasks ?? [];
   const [f, setF] = useState({ id: "", name: "", task: project?.task ?? "detection", path: "", format: "", license: "", lic: "grey" as LicenseClass, source: "", alert: "" });
   const task = tasks.find((t) => t.id === f.task);
-  const check = useMutation({ mutationFn: () => api.checkFolder(f.path) });
+  const format = f.format || task?.formats[0] || "COCO JSON";
+  const check = useMutation({ mutationFn: () => api.checkFolder(f.path, format) });
   const add = useMutation({
     mutationFn: () => {
       const c = check.data!;
@@ -182,7 +185,7 @@ function AddDataset({ onAdded }: { onAdded: (id: string) => void }) {
         id: f.id.trim(),
         name: f.name.trim() || f.id.trim(),
         task: f.task,
-        format: f.format || task?.formats[0] || "COCO JSON",
+        format,
         size: Object.values(c.splits).reduce((a, s) => a + s.images, 0),
         classes: c.classes,
         split: splitPercent(c.splits),

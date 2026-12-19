@@ -37,8 +37,8 @@
         "k": "lr",
         "l": "Learning rate",
         "t": "number",
-        "d": 0.00005,
-        "step": 0.00001
+        "d": 5e-05,
+        "step": 1e-05
       },
       {
         "k": "imgsz",
@@ -58,8 +58,26 @@
         },
         "tasks": [
           "detection",
-          "classification",
           "segmentation"
+        ]
+      },
+      {
+        "k": "imgsz",
+        "l": "Image size",
+        "t": "select",
+        "o": [
+          224,
+          256,
+          384
+        ],
+        "d": 224,
+        "p": {
+          "fast": 224,
+          "balanced": 224,
+          "accurate": 384
+        },
+        "tasks": [
+          "classification"
         ]
       },
       {
@@ -136,6 +154,19 @@
         "t": "bool",
         "d": true,
         "adv": 1
+      },
+      {
+        "k": "smoothing",
+        "l": "Label smoothing",
+        "t": "number",
+        "d": 0.1,
+        "min": 0,
+        "max": 0.5,
+        "step": 0.05,
+        "adv": 1,
+        "tasks": [
+          "classification"
+        ]
       },
       {
         "k": "freeze",
@@ -310,6 +341,7 @@
     "id": "timm",
     "name": "timm (PyTorch Image Models)",
     "license": "Apache-2.0",
+    "impl": "studio.plugins.frameworks.hf:Timm",
     "tasks": [
       "classification"
     ],
@@ -319,6 +351,8 @@
         "l": "Epochs",
         "t": "number",
         "d": 30,
+        "min": 1,
+        "max": 500,
         "p": {
           "fast": 10,
           "balanced": 30,
@@ -329,7 +363,9 @@
         "k": "batch",
         "l": "Batch size",
         "t": "number",
-        "d": 64
+        "d": 32,
+        "min": 1,
+        "max": 512
       },
       {
         "k": "lr",
@@ -355,24 +391,63 @@
         }
       },
       {
-        "k": "mixup",
-        "l": "Mixup / CutMix",
-        "t": "bool",
-        "d": true
+        "k": "aug",
+        "l": "Augmentation",
+        "t": "select",
+        "o": [
+          "none",
+          "light",
+          "standard",
+          "heavy"
+        ],
+        "d": "standard"
       },
       {
         "k": "smoothing",
         "l": "Label smoothing",
         "t": "number",
         "d": 0.1,
+        "min": 0,
+        "max": 0.5,
         "step": 0.05,
         "adv": 1
       },
       {
-        "k": "ema",
-        "l": "Model EMA",
+        "k": "wd",
+        "l": "Weight decay",
+        "t": "number",
+        "d": 0.05,
+        "step": 0.01,
+        "adv": 1
+      },
+      {
+        "k": "warmup",
+        "l": "Warm-up steps",
+        "t": "number",
+        "d": 100,
+        "min": 0,
+        "adv": 1
+      },
+      {
+        "k": "fp16",
+        "l": "Mixed precision (fp16)",
         "t": "bool",
         "d": true,
+        "adv": 1
+      },
+      {
+        "k": "freeze",
+        "l": "Freeze backbone",
+        "t": "bool",
+        "d": false,
+        "adv": 1
+      },
+      {
+        "k": "patience",
+        "l": "Early-stopping patience",
+        "t": "number",
+        "d": 10,
+        "min": 0,
         "adv": 1
       }
     ]
@@ -471,7 +546,7 @@
         "l": "Learning rate",
         "t": "number",
         "d": 0.0002,
-        "step": 0.00001
+        "step": 1e-05
       },
       {
         "k": "maxlen",

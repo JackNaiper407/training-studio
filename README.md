@@ -80,9 +80,13 @@ machine; GPU tests skip themselves when there's no GPU.
 
 ## Train a model
 
-### 1. Get a dataset (COCO JSON)
+### 1. Get a dataset
 
-The runner reads the layout that Roboflow and most labeling tools export:
+Two tasks can be trained so far: **object detection** (boxes; COCO JSON) and **image
+classification** (one label per image; a folder per class).
+
+**Object detection (COCO JSON).** The runner reads the layout that Roboflow and most
+labeling tools export:
 
 ```
 data/smoking/
@@ -97,7 +101,21 @@ From **Roboflow Universe** (free account): open the dataset, check its **license
 Your own frames labelled in CVAT or Label Studio and exported as COCO work the same way.
 `data/` is never committed.
 
-Check it:
+**Image classification (folder per class).** One folder of images per class in each split,
+the layout of Roboflow's *Folder Structure* export and torchvision's `ImageFolder`:
+
+```
+data/my-classes/
+  train/   cat/*.jpg   dog/*.jpg
+  valid/   cat/  dog/       (or val/ or validation/)
+  test/    cat/  dog/       (optional, but gives the honest score)
+```
+
+Hugging Face models (ViT, DINOv2, ...) use the `hf` plug-in; timm models (EfficientNet,
+ResNet, ...) use the `timm` plug-in. Both resize images to a square (224 by default), and
+the trained model keeps its exact preprocessing so prediction and ONNX export match it.
+
+Check it (the format is detected from the folder layout):
 
 ```sh
 uv run studio data check data/smoking
@@ -115,7 +133,9 @@ The first run downloads the pretrained model from Hugging Face (about 80 MB). Ea
 ```
 runs/<name>-<date>-<time>/
   model/            best epoch (lowest validation loss): weights + preprocessing
-  eval.json         mAP50, mAP50-95, Precision, Recall (overall and per class) on the test split
+  eval.json         scores on the test split, overall and per class (detection: mAP50, mAP50-95,
+                    Precision, Recall; classification: Accuracy, F1 (macro), Precision, Recall)
+  analysis.json     classification only: confusion matrix and every test image's answer
   run.json          status, device, settings, license, library versions, timings
   metrics.jsonl     training and validation loss per step
   config.yaml       the config, to re-run it
@@ -159,7 +179,8 @@ to use a shared MLflow server instead.
 
 ### 3. Use the model: predict and export
 
-Run a trained model on an image, a folder of images, or a video:
+Run a trained model on an image, a folder of images, or a video (classification models:
+images only; you get each image's top answers in `classifications.json`):
 
 ```sh
 uv run studio predict runs/<run> --input photo.jpg
@@ -188,8 +209,9 @@ uv run studio evaluate runs/<run>
 ```
 
 It runs the model over the test images and writes `runs/<run>/analysis.json`: a confusion
-matrix (true class vs. what the model said, plus "missed" and "false alarm") and every image's
-mistakes, worst first. The app starts this automatically when a training finishes.
+matrix (true class vs. what the model said, plus "missed" and "false alarm" for detection) and
+every image's mistakes, worst first. The app starts this automatically when a detection training
+finishes; classification trainings write it as part of their test scoring.
 
 Export for deployment (ONNX runs on CPUs, NVIDIA GPUs and edge devices, without PyTorch):
 
