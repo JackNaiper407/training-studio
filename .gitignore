@@ -38,9 +38,6 @@ credentials*.json
 *.mov
 *.mkv
 
-# Original handoff file at the top level (a duplicate of prototype/index.html and of
-# Information/Model training studio.html, which is tracked)
-/Model training studio.html
 
 # OS / editor
 Thumbs.db
