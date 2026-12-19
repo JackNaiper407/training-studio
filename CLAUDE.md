@@ -231,7 +231,7 @@ The setup must work the same on Windows, macOS and Linux, with or without a GPU 
 **Step 2: Standalone runner + HF detection plug-in.** `studio train config.yaml` runs end-to-end, porting the notebook: COCO loader, augmentations, Trainer, best-checkpoint reload, mAP evaluation on the test split, MLflow logging, saving the model and an `eval.json`.
 The runner picks the device automatically (`cuda` → `mps` → `cpu`). A tiny-dataset smoke test runs on CPU in the test suite.
 *Done when:* it trains on a small real smoking dataset and reports mAP50, on a local GPU if the machine has one, otherwise on Kaggle. The CPU smoke test passes on any machine.
-*Status (2026-12-19):* code done and tested. `studio train` / `studio data check` work, the CPU smoke tests pass, and the real `PekingU/rtdetr_v2_r18vd` checkpoint trains end-to-end on synthetic data. **Still to do:** train on a real smoking dataset (on the Mac, `mps`) once the owner has picked and downloaded one.
+*Status (2026-12-19): done.* First real training: RT-DETRv2 r18 on the comvis-24phc smoking dataset (CC BY 4.0), quick-test config (300 of 896 training images, 10 epochs, frozen backbone, imgsz 512) on a 2-core laptop CPU in 2 h. Test split (110 images): **mAP50 0.665**, mAP50-95 0.349, Precision 0.726, Recall 0.573 (cigarette P 0.75 / R 0.72, not_smoking 0.65 / 0.54, smoking 0.81 / 0.46). Validation loss fell every epoch (36.7 → 9.2), best at epoch 9. Next: a full run (all images, unfrozen) on the Mac (`mps`) or Kaggle. `studio train --resume` added for runs that stop partway.
 
 **Step 3: Video inference + export.** `studio predict` on images/videos (boxes, smoothing, time segments as JSON) and `studio export --format onnx`, with a license check.
 *Done when:* an annotated video, a segments JSON and an ONNX model come out of a trained run.
@@ -271,5 +271,6 @@ Answered by the owner (2026-12-19):
 - **Where trained models run:** flexible (server GPU, CPU, edge). Keep export multi-format, with ONNX as the common base.
 - **Problem types after smoking:** anything. Keep v1 narrow (D9), and add the rest as plug-ins.
 
-Still open:
-1. Which dataset will be used first for the smoking detector, and what's its license?
+- **First smoking dataset:** Smoking Detection by comvis-24phc on Roboflow Universe, CC BY 4.0 (green; attribution needed). Registry id `smoking`, folder `data/smoking`.
+
+Still open: nothing right now.
