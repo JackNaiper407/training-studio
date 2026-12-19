@@ -68,6 +68,17 @@ Core goals, in the owner's words:
 - The training runner must run standalone from a config, with no backend needed. That's how it runs on Kaggle, Colab and in the cloud.
 - Each plug-in = a registry entry (data) + a Python class (behaviour).
 
+### Portability: runs on any machine (owner requirement)
+
+The app and the repo must work on **any machine**, not just the one it was developed on. The owner develops on **Windows and macOS (Apple Silicon)**, and may use Linux GPU servers.
+- **Device selection is automatic:** `cuda` → `mps` (Apple GPU) → `cpu`, overridable in the run config (`device: auto|cuda|mps|cpu`). Never hard-code `"cuda"`.
+- **Hardware is detected at runtime** (GPU name, VRAM, or none). The `local` compute instance reports the real machine, never assumed values like the prototype's RTX 4090.
+- **No GPU is a supported case:** small jobs run on CPU, and big jobs go to Kaggle or cloud. The UI says so instead of failing.
+- **Platform-specific features degrade gracefully.** For example, fp16 falls back where MPS or CPU doesn't support it, and TensorRT export is hidden on macOS. Docker GPU passthrough isn't available on macOS.
+- **Code rules:** use `pathlib` for paths; no shell-specific scripts (Python entry points or cross-platform task runners only); no absolute paths in configs or the repo. Line endings are LF (`.gitattributes`).
+- **Installs are reproducible per OS:** `pyproject.toml` plus a lockfile. PyTorch is installed per platform (CUDA build on NVIDIA machines, default build on macOS, CPU build elsewhere), documented in the README.
+- **Tests must pass on CPU,** so the suite runs on every machine, including macOS and CI. GPU tests are marked and skipped when there's no GPU.
+
 ---
 
 ## 4. Plug-in registry spec
@@ -194,19 +205,22 @@ training-studio/
 ## 9. Build plan (do one step at a time; stop for review after each)
 
 **Step 0: Environment check.** Confirm Python 3.11/3.12, Node 20+, Git, `nvidia-smi`, and that CUDA works with PyTorch. Create a venv, `pyproject.toml` (uv or pip), `.gitignore`. Don't install restrictive-license packages by default.
-*Done when:* `python -c "import torch; print(torch.cuda.is_available())"` prints True (or CPU is confirmed as acceptable).
+The setup must work the same on Windows, macOS and Linux, with or without a GPU (see *Portability*). The venv is per machine and never committed.
+*Done when:* a small check script prints the detected device (`cuda`, `mps` or `cpu`) and PyTorch runs a tensor operation on it. Setup steps are in the README for Windows and macOS.
 
 **Step 1: Registry + config models.** Pydantic models for every registry type, a loader for `registry/*.json`, validation (unknown task or plug-in references, bad license class), license resolution (`worst()`), and a YAML run-config schema.
 *Done when:* unit tests load the shipped registry and reject broken entries.
 
 **Step 2: Standalone runner + HF detection plug-in.** `studio train config.yaml` runs end-to-end, porting the notebook: COCO loader, augmentations, Trainer, best-checkpoint reload, mAP evaluation on the test split, MLflow logging, saving the model and an `eval.json`.
-*Done when:* it trains on a small real smoking dataset on the local GPU and reports mAP50.
+The runner picks the device automatically (`cuda` → `mps` → `cpu`). A tiny-dataset smoke test runs on CPU in the test suite.
+*Done when:* it trains on a small real smoking dataset and reports mAP50, on a local GPU if the machine has one, otherwise on Kaggle. The CPU smoke test passes on any machine.
 
 **Step 3: Video inference + export.** `studio predict` on images/videos (boxes, smoothing, time segments as JSON) and `studio export --format onnx`, with a license check.
 *Done when:* an annotated video, a segments JSON and an ONNX model come out of a trained run.
 
 **Step 4: Backend API.** FastAPI endpoints for projects, datasets, registry (read + add), runs (create, list, stop, resume, logs), evaluate, compare, export, plus estimates (time, VRAM, cost). A job queue with a **local worker** compute adapter. Live progress over SSE or WebSocket.
-*Done when:* a run started via the API trains on the local GPU and streams progress.
+The local adapter detects and reports the real hardware of the machine it runs on (GPU name and VRAM, Apple GPU, or CPU only).
+*Done when:* a run started via the API trains on the local machine (GPU or CPU) and streams progress.
 
 **Step 5: UI.** React app reproducing the prototype screens against the real API: Train and Runs first, then Data, Evaluate, Compare, Try it, Export, Compute, Registry. Forms are generated from plug-in settings schemas.
 *Done when:* the full smoking workflow works from the UI.
@@ -233,7 +247,11 @@ training-studio/
 
 ## 11. Open questions for the owner
 
-1. Which machine will run development and training (GPU model, OS)?
-2. Who will use the app: just the owner, a team, or customers? This affects logins and multi-user features.
-3. Where will trained models run in production: server GPU, CPU, or edge devices (cameras, Jetson)? This affects the export targets.
-4. Which dataset will be used first for the smoking detector, and what's its license?
+Answered by the owner (2026-12-19):
+- **Development and training machines:** flexible. Any machine and any compute backend. Development happens on Windows and macOS.
+- **Users:** just the owner for now (single user, no logins). Keep the web/multi-user path open.
+- **Where trained models run:** flexible (server GPU, CPU, edge). Keep export multi-format, with ONNX as the common base.
+- **Problem types after smoking:** anything. Keep v1 narrow (D9), and add the rest as plug-ins.
+
+Still open:
+1. Which dataset will be used first for the smoking detector, and what's its license?
