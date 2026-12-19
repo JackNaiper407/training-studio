@@ -9,6 +9,7 @@ Each run gets its own folder:
       metrics.jsonl   training losses per step
       model/          the best epoch's weights + preprocessing (loadable again)
       eval.json       scores on the held-out test split (or valid, if there's no test split)
+      checkpoints/    one per epoch while training (for --resume); removed when the run finishes
       LICENSE-NOTE.txt  the model's and dataset's licenses, and the resulting class
 """
 
@@ -84,21 +85,48 @@ def prepare(config: str | Path | RunConfig, registry: Registry | None = None) ->
     return run
 
 
+def _resume_info(run_dir: Path) -> dict[str, Any]:
+    """Check that `run_dir` is a run that can be resumed and return its run.json."""
+    if not (run_dir / "config.yaml").is_file():
+        raise ConfigError([f"{run_dir}: not a run folder (no config.yaml). Give the folder `studio train` made, "
+                           "e.g. runs/<name>-<date>-<time>."])
+    try:
+        prev = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        prev = {}  # run.json can be missing or half-written after a power cut; config.yaml is enough
+    if prev.get("status") == "finished":
+        raise ConfigError([f"{run_dir}: this run already finished; its scores are in eval.json. "
+                           "To train again, run its config.yaml as a new run."])
+    return prev
+
+
 def train(
-    config: str | Path | RunConfig,
+    config: str | Path | RunConfig | None = None,
     registry: Registry | None = None,
     log: Callable[[str], None] = print,
     progress: bool = True,
+    resume: str | Path | None = None,
 ) -> RunResult:
     """Train, evaluate and save one run, on this machine. Config problems raise ConfigError before anything
     is written; failures during training are recorded in run.json and returned as status 'failed'.
 
+    `resume` is the folder of a run that stopped partway (power cut, crash, Ctrl+C). Training continues from its
+    newest complete checkpoint, in the same folder and with the same config; give no `config` then.
+
     The config's `compute` is recorded but not acted on here: sending a run to another machine is the
     backend's job (Step 4), and on that machine it runs this same function."""
     from studio.data.coco import summarize
-    from studio.plugins.frameworks import RunContext, load_framework
-    from studio.runner.device import describe, resolve_device
-    from studio.runner.tracking import make_tracker
+    from studio.plugins.frameworks import load_framework
+    from studio.runner.device import resolve_device
+    from studio.runner.resume import RunLock
+
+    if (config is None) == (resume is None):
+        raise ValueError("give either a config (new run) or resume=<run folder>, not both")
+    prev: dict[str, Any] = {}
+    if resume is not None:
+        resume = Path(resume)
+        prev = _resume_info(resume)
+        config = resume / "config.yaml"
 
     run = prepare(config, registry)
     cfg = run.config
@@ -107,17 +135,50 @@ def train(
     data_root = Path(run.dataset.path)
     data = summarize(data_root)                  # raises DataError for a broken dataset
 
-    name = cfg.name or f"{run.model.id or 'model'}-{run.dataset.id or 'data'}"
-    run_dir = Path(cfg.output_dir) / f"{name}-{datetime.now():%Y%m%d-%H%M%S}"
-    run_dir.mkdir(parents=True, exist_ok=False)
-    (run_dir / "config.yaml").write_text(dump_run_config(cfg), encoding="utf-8")
+    if resume is None:
+        name = cfg.name or f"{run.model.id or 'model'}-{run.dataset.id or 'data'}"
+        run_dir = Path(cfg.output_dir) / f"{name}-{datetime.now():%Y%m%d-%H%M%S}"
+        run_dir.mkdir(parents=True, exist_ok=False)
+    else:
+        run_dir = resume
+        name = prev.get("name") or run_dir.name
+    lock = RunLock(run_dir).acquire()            # raises RunBusy if another process is training into it
+
+    try:
+        return _train_locked(run, framework, device, data, run_dir, name, prev, resume is not None, log, progress)
+    finally:
+        lock.release()
+
+
+def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path, name: str, prev: dict[str, Any],
+                  resuming: bool, log: Callable[[str], None], progress: bool) -> RunResult:
+    from studio.plugins.frameworks import RunContext
+    from studio.runner.device import describe
+    from studio.runner.resume import checkpoint_step, find_checkpoint, trim_metrics
+    from studio.runner.tracking import make_tracker
+
+    cfg = run.config
+    data_root = Path(run.dataset.path)
+    ckpt = None
+    if resuming:
+        ckpt = find_checkpoint(run_dir / "checkpoints", log)
+        from_step = checkpoint_step(ckpt) if ckpt else 0
+        trim_metrics(run_dir / "metrics.jsonl", from_step)
+        if ckpt is None:
+            log("No complete checkpoint yet (the run stopped during its first epoch): training starts over "
+                "in the same folder.")
+    else:
+        (run_dir / "config.yaml").write_text(dump_run_config(cfg), encoding="utf-8")
     (run_dir / "LICENSE-NOTE.txt").write_text(_license_note(run), encoding="utf-8")
 
     hw = describe(device)
-    info: dict[str, Any] = {
+    info: dict[str, Any] = dict(prev)
+    for stale in ("error", "traceback", "finished", "eval", "eval_split", "train"):
+        info.pop(stale, None)
+    info.update({
         "status": "running",
         "name": name,
-        "started": datetime.now().isoformat(timespec="seconds"),
+        "started": prev.get("started") or datetime.now().isoformat(timespec="seconds"),
         "task": run.task.id,
         "model": {"id": run.model.id, "ref": run.model.ref, "plugin": run.plugin.id, "license": run.model.license},
         "dataset": {"id": run.dataset.id, "path": str(data_root), "license": run.dataset.license,
@@ -130,14 +191,27 @@ def train(
         "subset": cfg.subset,
         "seed": cfg.seed,
         "versions": _versions(),
-    }
+    })
     warnings = list(run.warnings) + data.warnings
+    if resuming:
+        old_splits = (prev.get("dataset") or {}).get("splits")
+        if old_splits and old_splits != data.splits:
+            warnings.append("The dataset has changed since this run started; the resumed training uses it as it "
+                            "is now.")
+        info.setdefault("resumes", []).append({
+            "time": datetime.now().isoformat(timespec="seconds"),
+            "from_step": checkpoint_step(ckpt) if ckpt else 0,
+            "checkpoint": ckpt.name if ckpt else None,
+            "device": hw.device,
+        })
     info["warnings"] = warnings
     _write_json(run_dir / "run.json", info)
 
     tracker, notes = make_tracker(cfg.tracking, run_dir, experiment=cfg.project or run.task.id, run_name=name,
-                                  workdir=Path.cwd())
-    log(f"Run folder : {run_dir}")
+                                  workdir=Path.cwd(), ids=prev.get("tracking"))
+    info["tracking"] = tracker.ids()
+    _write_json(run_dir / "run.json", info)
+    log(f"Run folder : {run_dir}" + ("  (resumed)" if resuming else ""))
     log(f"Device     : {hw.device} ({hw.name})")
     log(f"Model      : {run.model.name} ({run.model.ref})")
     log(f"Dataset    : {data_root}  " + ", ".join(f"{k} {v['images']}" for k, v in data.splits.items()))
@@ -149,10 +223,12 @@ def train(
     from transformers import set_seed  # every framework plug-in so far uses torch; seed it all once here
 
     set_seed(cfg.seed)
-    tracker.log_params({"task": run.task.id, "model": run.model.ref, "dataset": str(data_root), "device": device,
-                        "preset": cfg.preset, "subset": cfg.subset, **run.settings})
-    ctx = RunContext(run, run_dir, data_root, device, tracker, log, progress)
+    if not resuming:
+        tracker.log_params({"task": run.task.id, "model": run.model.ref, "dataset": str(data_root), "device": device,
+                            "preset": cfg.preset, "subset": cfg.subset, **run.settings})
+    ctx = RunContext(run, run_dir, data_root, device, tracker, log, progress, resume_from=ckpt)
     t0 = time.time()
+    earlier = float(prev.get("seconds") or 0)  # time spent before a stop or failure (unknown after a power cut)
     status, error, result = "failed", None, None
     try:
         trained = framework.train(ctx)
@@ -171,7 +247,7 @@ def train(
         status = "finished"
     except KeyboardInterrupt:
         status = "stopped"
-        info.update(status="stopped", error="stopped by the user")
+        info.update(status="stopped", error="stopped by the user; continue with: studio train --resume " + str(run_dir))
         raise
     except Exception as e:  # recorded in run.json so the backend/UI can show it
         error = f"{type(e).__name__}: {e}"
@@ -179,7 +255,7 @@ def train(
         log(f"Run failed: {error}")
     finally:
         info["finished"] = datetime.now().isoformat(timespec="seconds")
-        info["seconds"] = round(time.time() - t0, 1)
+        info["seconds"] = round(earlier + time.time() - t0, 1)
         _write_json(run_dir / "run.json", info)
         tracker.log_artifact(run_dir / "run.json")
         tracker.finish(status)

@@ -21,6 +21,7 @@ class RunContext:
     tracker: Tracker
     log: Callable[[str], None] = print
     progress: bool = True   # show progress bars (off in tests and in the backend's worker)
+    resume_from: Path | None = None  # a checkpoint folder to continue from (`studio train --resume`)
 
     @property
     def settings(self) -> dict[str, Any]:

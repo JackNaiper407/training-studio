@@ -22,6 +22,9 @@ class Tracker:
     def log_metrics(self, metrics: dict[str, float], step: int | None = None) -> None: ...
     def log_artifact(self, path: Path) -> None: ...
     def finish(self, status: str = "finished") -> None: ...
+    def ids(self) -> dict[str, str]:
+        """Ids worth keeping in run.json, so a resumed run continues the same tracking record."""
+        return {}
 
 
 def _clean(metrics: dict[str, Any]) -> dict[str, float]:
@@ -50,7 +53,7 @@ class JsonlTracker(Tracker):
 
 
 class MlflowTracker(Tracker):
-    def __init__(self, experiment: str, run_name: str, workdir: Path):
+    def __init__(self, experiment: str, run_name: str, workdir: Path, run_id: str | None = None):
         import mlflow
 
         self.mlflow = mlflow
@@ -59,7 +62,17 @@ class MlflowTracker(Tracker):
             if mlflow.get_experiment_by_name(experiment) is None:
                 mlflow.create_experiment(experiment, artifact_location=(workdir / "mlartifacts").resolve().as_uri())
         mlflow.set_experiment(experiment)
-        self.run = mlflow.start_run(run_name=run_name)
+        self.run = None
+        if run_id:  # resuming: continue the same MLflow run if this machine's store has it
+            try:
+                self.run = mlflow.start_run(run_id=run_id)
+            except Exception:
+                self.run = None
+        if self.run is None:
+            self.run = mlflow.start_run(run_name=run_name)
+
+    def ids(self) -> dict[str, str]:
+        return {"mlflow_run_id": self.run.info.run_id}
 
     def log_params(self, params: dict[str, Any]) -> None:
         self.mlflow.log_params({k: str(v)[:500] for k, v in params.items()})
@@ -100,6 +113,12 @@ class MultiTracker(Tracker):
         for t in self.trackers:
             t.finish(status)
 
+    def ids(self):
+        out = {}
+        for t in self.trackers:
+            out.update(t.ids())
+        return out
+
 
 def mlflow_installed() -> bool:
     try:
@@ -109,14 +128,15 @@ def mlflow_installed() -> bool:
     return True
 
 
-def make_tracker(mode: str, run_dir: Path, experiment: str, run_name: str, workdir: Path) -> tuple[Tracker, list[str]]:
+def make_tracker(mode: str, run_dir: Path, experiment: str, run_name: str, workdir: Path,
+                 ids: dict[str, str] | None = None) -> tuple[Tracker, list[str]]:
     """Returns the tracker and notes for the log. `mode` is the config's `tracking:` value."""
     trackers: list[Tracker] = [JsonlTracker(run_dir / "metrics.jsonl")]
     notes: list[str] = []
     if mode == "mlflow" and not mlflow_installed():
         raise RuntimeError("tracking: mlflow was requested, but MLflow isn't installed. Run: uv sync --extra tracking")
     if mode in ("auto", "mlflow") and mlflow_installed():
-        trackers.append(MlflowTracker(experiment, run_name, workdir))
+        trackers.append(MlflowTracker(experiment, run_name, workdir, run_id=(ids or {}).get("mlflow_run_id")))
         notes.append("Tracking: MLflow (browse with: uv run mlflow ui --backend-store-uri sqlite:///mlflow.db)")
     elif mode == "auto":
         notes.append("Tracking: metrics.jsonl only (install MLflow with: uv sync --extra tracking)")

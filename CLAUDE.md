@@ -180,6 +180,7 @@ UI stack decided: **React + TypeScript, Tailwind + shadcn/ui, ECharts (charts), 
 - RT-DETR emits 300 boxes per image; COCO mAP counts the top 100, so the scorer keeps the 100 most confident.
 - Loading a COCO-pretrained detector for our classes prints "MISMATCH … Reinit due to size mismatch" for the class heads. That's expected (`ignore_mismatched_sizes=True`).
 - Tests build a tiny random RT-DETRv2 offline (`tests/conftest.py`); it needs `decoder_layers >= 2` and `decoder_in_channels` equal to the encoder hidden size.
+- **Resume:** `studio train --resume RUN_FOLDER` continues from the newest *complete* checkpoint (checked without loading: safetensors length vs header, torch zip files openable). Incomplete ones become `broken-checkpoint-N`, which the Trainer's `checkpoint-*` rotation ignores. Metric rows past the checkpoint are trimmed, the MLflow run id in run.json is reused, and a `.lock` file (msvcrt/fcntl lock, freed by the OS on crash or power cut) stops two processes training into one folder. The Kaggle adapter (Step 6) and the Runs screen's Resume button build on this.
 - The runner (`studio train`) always trains on the machine it runs on. The config's `compute` is recorded only; sending work to another machine is the backend's job (Step 4).
 - **Kaggle:** about 30 GPU hours per week per user, plus per-session time limits, so long jobs need checkpoint + auto-resume. **Colab free tier:** remote control (SSH, remote desktop) is disallowed and such runtimes may be terminated, so Colab stays a manual "copy this notebook" path. **Hugging Face AutoTrain** is no longer maintained, so don't build on it.
 - **Dataset licenses matter as much as model licenses:** CC BY 4.0 and CC0 are OK commercially (with attribution); CC BY-NC is not.
@@ -199,7 +200,7 @@ training-studio/
   prototype/index.html      ← clickable UX reference (single file)
   notebooks/                ← working RT-DETRv2 notebook (reference implementation)
   studio/                   ← the Python package
-    cli.py                  ← `studio` command (check, registry check, config check; later train/predict/export)
+    cli.py                  ← `studio` command (check, registry/config/data check, train [--resume]; later predict/export)
     core/                   ← registry models + loader, license rules, run-config schema (no heavy ML imports)
     data/                   ← dataset readers (COCO JSON), framework-agnostic
     eval/                   ← scoring shared by plug-ins (detection: mAP, precision, recall)

@@ -21,6 +21,7 @@ from PIL import Image
 from studio.data.coco import CocoSplit, LabelMap, build_label_map, load_split, take_subset
 from studio.eval.detection import DetectionScorer
 from studio.plugins.frameworks.base import RunContext, TrainResult
+from studio.runner.resume import checkpoint_step
 
 EVAL_SCORE_THRESHOLD = 0.01  # keep low-confidence boxes for mAP; Precision/Recall use the scorer's 0.5
 
@@ -124,6 +125,17 @@ def _callbacks(ctx: RunContext, patience: int):
             self.best = float("inf")
             self.bad = 0
 
+        def on_train_begin(self, args, state, control, **kw):
+            # After a resume, carry on counting from the epochs already done.
+            for row in state.log_history:
+                loss = row.get("eval_loss")
+                if loss is None:
+                    continue
+                if loss < self.best - 1e-6:
+                    self.best, self.bad = loss, 0
+                else:
+                    self.bad += 1
+
         def on_evaluate(self, args, state, control, metrics=None, **kw):
             loss = (metrics or {}).get("eval_loss")
             if loss is None or patience <= 0:
@@ -203,10 +215,16 @@ def train(ctx: RunContext) -> TrainResult:
     )
     trainer = Trainer(model=model, args=args, train_dataset=train_ds, eval_dataset=valid_ds,
                       data_collator=collate, callbacks=_callbacks(ctx, int(s.get("patience", 0))))
-    trainer.train()
+    if ctx.resume_from:
+        total_steps = steps_per_epoch * int(s["epochs"])
+        ctx.log(f"Resuming from {ctx.resume_from.name} (step {checkpoint_step(ctx.resume_from)} of {total_steps}).")
+    trainer.train(resume_from_checkpoint=str(ctx.resume_from) if ctx.resume_from else None)
 
     # Keep the epoch with the lowest validation loss.
     best = trainer.state.best_model_checkpoint
+    if best and not Path(best).is_dir():  # e.g. moved aside as broken after a power cut
+        ctx.log(f"! The best checkpoint ({Path(best).name}) is gone; keeping the final weights instead.")
+        best = None
     model_dir = ctx.run_dir / "model"
     if best:
         AutoModelForObjectDetection.from_pretrained(best).save_pretrained(model_dir)

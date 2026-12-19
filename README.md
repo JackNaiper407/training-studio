@@ -120,7 +120,21 @@ runs/<name>-<date>-<time>/
   metrics.jsonl     training and validation loss per step
   config.yaml       the config, to re-run it
   LICENSE-NOTE.txt  the model's and dataset's licenses and the resulting class
+  checkpoints/      one per epoch while training (for --resume); removed when the run finishes
 ```
+
+**If training stops partway** (power cut, crash, Ctrl+C, the laptop's battery running out),
+continue it from the last finished epoch instead of starting over:
+
+```sh
+uv run studio train --resume runs/<name>-<date>-<time>
+```
+
+It continues in the same folder with the same settings and the same `subset` images. At
+most the epoch that was in progress is lost. A checkpoint left half-written by a power cut
+is detected, renamed to `broken-checkpoint-N`, and the one before it is used. A run that
+already finished, or that another `studio train` process is still training, isn't resumed.
+On a laptop, set Windows/macOS to never sleep while training: sleep pauses the run.
 
 Where to train: a Mac with Apple Silicon uses its GPU (`mps`) and is fine for a few
 thousand images. A CPU-only laptop is far too slow for a full run (roughly 2.7 s per

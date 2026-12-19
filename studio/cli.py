@@ -5,6 +5,7 @@
     studio config check FILE          validate a run config against the registry and show the result
     studio data check FOLDER          check a COCO dataset folder (splits, classes, missing files)
     studio train FILE                 train + evaluate a run config on this machine
+    studio train --resume RUN_FOLDER  continue a run that stopped partway (power cut, crash, Ctrl+C)
 """
 
 from __future__ import annotations
@@ -95,17 +96,20 @@ def cmd_train(args: argparse.Namespace) -> int:
     from studio.plugins.frameworks import PluginNotAvailable
     from studio.runner.train import train
 
+    if (args.file is None) == (args.resume is None):
+        return _print_problems("studio train", ["give a run config FILE, or --resume RUN_FOLDER (not both)"])
+    what = args.file or args.resume
     try:
         reg = load_registry(args.registry)
-        result = train(args.file, reg)
+        result = train(args.file, reg, resume=args.resume)
     except RegistryError as e:
         return _print_problems("Registry is invalid", e.problems)
     except (ConfigError, DataError) as e:
-        return _print_problems(f"{args.file} can't be trained", e.problems)
+        return _print_problems(f"{what} can't be trained", e.problems)
     except (PluginNotAvailable, RuntimeError) as e:
-        return _print_problems(f"{args.file} can't be trained", [str(e)])
+        return _print_problems(f"{what} can't be trained", [str(e)])
     except KeyboardInterrupt:
-        print("\nStopped.", file=sys.stderr)
+        print("\nStopped. Continue later with: studio train --resume <the run folder shown above>", file=sys.stderr)
         return 130
 
     if result.status != "finished":
@@ -149,7 +153,9 @@ def build_parser() -> argparse.ArgumentParser:
     dc.set_defaults(func=cmd_data_check)
 
     tr = sub.add_parser("train", help="train and evaluate a run config on this machine")
-    tr.add_argument("file", help="path to a run config (YAML)")
+    tr.add_argument("file", nargs="?", help="path to a run config (YAML)")
+    tr.add_argument("--resume", metavar="RUN_FOLDER",
+                    help="continue a run that stopped partway, from its last complete checkpoint")
     tr.add_argument("--registry", help="registry folder (default: the repo's registry/)")
     tr.set_defaults(func=cmd_train)
     return parser
