@@ -38,12 +38,9 @@ credentials*.json
 *.mov
 *.mkv
 
-# Original handoff files (duplicates of what's in the repo)
-Information/*
-# ...except the exported Claude Code session, so it reaches the other machine with git pull
-!Information/training-studio-session.md
-!Information/training-studio-session.html
-Model training studio.html
+# Original handoff file at the top level (a duplicate of prototype/index.html and of
+# Information/Model training studio.html, which is tracked)
+/Model training studio.html
 
 # OS / editor
 Thumbs.db
