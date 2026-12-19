@@ -26,6 +26,7 @@ dependencies = [
     "onnxscript>=0.2",      # MIT (PyTorch's newer ONNX exporter, the fallback)
     # Backend API (Step 4).
     "fastapi>=0.115",       # MIT
+    "python-multipart>=0.0.18",  # Apache-2.0 (file uploads: Try it)
     "uvicorn>=0.30",        # BSD-3-Clause (serves the API)
 ]
 

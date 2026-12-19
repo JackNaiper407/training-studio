@@ -330,21 +330,6 @@
     "pre": "None (trained from scratch)"
   },
   {
-    "id": "smoke1",
-    "name": "smoking-detector (run 13)",
-    "ref": "runs/13/best",
-    "task": "detection",
-    "plugin": "hf",
-    "source": "My models",
-    "lic": "green",
-    "license": "Apache-2.0 (inherited)",
-    "params": 10,
-    "vram": 7,
-    "speed": 4,
-    "acc": 0.86,
-    "pre": "Your smoking dataset"
-  },
-  {
     "id": "script",
     "name": "Your training script",
     "ref": "train.py",

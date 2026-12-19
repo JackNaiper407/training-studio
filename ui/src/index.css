@@ -22,6 +22,18 @@
   --bad: light-dark(#b3123d, #ff8fae);
   --bad-bg: light-dark(#fbe0e6, #41172a);
   --unk-bg: light-dark(#e9ecef, #26343c);
+  /* Charts (validated categorical slots 1-4, light and dark steps; see the dataviz reference palette).
+     Runs in Compare take these in order; never more than four at once. */
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
+  --series-3: light-dark(#00b894, #00a888);
+  --series-4: light-dark(#f2a600, #d28e05);
+  /* One hue for magnitude (confusion matrix cells, class balance). */
+  --seq: light-dark(#257de0, #338ced);
+  /* Box outlines on images: right, wrong, missed. Always shown with a label, never colour alone. */
+  --box-ok: #1fb15a;
+  --box-bad: #e8384f;
+  --box-miss: #f2a600;
 }
 
 @theme inline {
@@ -43,6 +55,7 @@
   --color-bad: var(--bad);
   --color-bad-bg: var(--bad-bg);
   --color-unk-bg: var(--unk-bg);
+  --color-seq: var(--seq);
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
 }

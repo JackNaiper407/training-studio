@@ -75,14 +75,36 @@ export interface Project {
   dataset: string;
 }
 
+export interface Adapter {
+  id: string;
+  name: string;
+  auto: boolean;
+  impl?: string;
+  fields: Setting[];
+}
+
+export interface ComputeEntry {
+  id: string;
+  name: string;
+  adapter: string;
+  gpu: string;
+  vram: number;
+  speed: number;
+  cost: number;
+  note?: string;
+  manual?: boolean;
+  config?: Record<string, SettingValue>;
+}
+
 export interface Registry {
   tasks: Task[];
   plugins: Plugin[];
   models: Model[];
   datasets: Dataset[];
   projects: Project[];
-  adapters: unknown[];
-  compute: unknown[];
+  adapters: Adapter[];
+  compute: ComputeEntry[];
+  gpus: Record<string, [number, number, number]>;
 }
 
 export interface Hardware {
@@ -102,6 +124,7 @@ export interface Compute {
   id: string;
   name: string;
   adapter: { id: string; name: string; auto: boolean } | null;
+  config?: Record<string, SettingValue>;
   gpu: string;
   vram: number;
   speed: number;
@@ -198,6 +221,135 @@ export interface RunView {
     per_class?: Record<string, Record<string, number>>;
   };
   jobs?: { id: number; kind: string; status: string; created: string; started: string | null; finished: string | null }[];
+  exports?: { format: string; folder: string; created: string | null; license_class: LicenseClass | null }[];
+}
+
+// ---------------------------------------------------------------- Data screen
+export interface DatasetCheck {
+  id?: string;
+  path: string;
+  splits: Record<string, { images: number; boxes: number; empty: number }>;
+  classes: Record<string, number>;
+  ignored_categories: string[];
+  warnings: string[];
+}
+
+export interface Box {
+  label: string;
+  box: [number, number, number, number]; // x1, y1, x2, y2 in pixels
+  score?: number;
+  outcome?: Outcome;
+}
+
+export interface Samples {
+  split: string;
+  total: number;
+  offset: number;
+  classes: string[];
+  images: { file: string; width: number | null; height: number | null; boxes: Box[] }[];
+}
+
+// ---------------------------------------------------------------- Evaluate screen
+export type Outcome = "ok" | "wrong_class" | "missed" | "false_alarm";
+
+export interface AnalysisImage {
+  file: string;
+  width: number;
+  height: number;
+  truth: Box[];
+  predicted: Box[];
+  missed: number;
+  false_alarm: number;
+  wrong_class: number;
+  mistakes: number;
+}
+
+export interface Analysis {
+  split: string;
+  conf_threshold: number;
+  iou_threshold: number;
+  labels: string[];
+  matrix: { rows: string[]; cols: string[]; counts: number[][] };
+  totals: { images: number; images_with_mistakes: number; boxes: number; missed: number; false_alarm: number; wrong_class: number };
+  created: string;
+  images: AnalysisImage[];
+}
+
+// ---------------------------------------------------------------- jobs (export, predict, analyze)
+export interface Segment {
+  start: number;
+  end: number;
+  start_time: string;
+  end_time: string;
+  duration: number;
+  peak_score: number;
+}
+
+export interface PredictResult {
+  what: "images" | "video";
+  summary: {
+    threshold?: number;
+    alert_classes?: string[] | null;
+    images?: { file: string; annotated: string; width: number; height: number; alert: boolean; detections: { label: string; score: number; box: number[] }[] }[];
+    input?: string;
+    video?: { fps: number; frames: number; duration: number; duration_time: string; width: number; height: number };
+    settings?: { threshold: number; checks_per_second: number; frames_checked: number; window: number; min_hits: number };
+    alerts?: Segment[];
+    per_class?: Record<string, Segment[]>;
+    files?: { video: string; detections: string };
+  };
+}
+
+export interface Job {
+  id: number;
+  kind: string;
+  status: string;
+  run_id: string;
+  created: string;
+  started: string | null;
+  ended: string | null;
+  error: string | null;
+  args: Record<string, unknown>;
+  log?: string[];
+  last_line?: string | null;
+  input?: { name: string; media: "image" | "video"; size: number; file: string };
+  conf?: number;
+  result?: PredictResult | { folder: string; meta: Record<string, unknown> } | null;
+}
+
+export interface ExportInfo {
+  run: string;
+  status: string;
+  task: string;
+  formats: string[];
+  license_class: LicenseClass;
+  license: string;
+  needs_confirmation: boolean;
+  license_note: string | null;
+  exports: { format: string; folder: string; created: string | null; license_class: LicenseClass | null; check?: string }[];
+  jobs: Job[];
+  cli: Record<string, string>;
+}
+
+// ---------------------------------------------------------------- Compare screen
+export interface CompareResult {
+  runs: {
+    id: string;
+    name: string;
+    status: string;
+    model: RunView["model"];
+    dataset: RunView["dataset"];
+    eval: Record<string, number> | null;
+    eval_split: string | null;
+    settings: Record<string, SettingValue> | null;
+    subset: number | null;
+    preset: string | null;
+    seconds: number | null;
+    license_class: LicenseClass | null;
+  }[];
+  metrics: string[];
+  differs: string[];
+  note: string | null;
 }
 
 export interface MetricRow {

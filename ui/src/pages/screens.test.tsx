@@ -1,0 +1,163 @@
+// Step 5b screens: their pure helpers, and the registry and Evaluate screens against a fake backend.
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfusionMatrix } from "@/components/viz";
+import { ProjectContext } from "@/lib/queries";
+import type { CompareResult } from "@/lib/types";
+import { compareRows } from "./Compare";
+import { splitPercent } from "./Data";
+import Evaluate from "./Evaluate";
+import RegistryPage from "./RegistryPage";
+import { Timeline } from "./TryIt";
+
+const registry = {
+  tasks: [{ id: "detection", name: "Object detection", formats: ["COCO JSON"], metrics: ["mAP50", "Recall"], kind: "vision" }],
+  plugins: [{ id: "hf", name: "Hugging Face", license: "Apache-2.0", tasks: ["detection"], impl: "x:Y", settings: [] }],
+  models: [{ id: "rtdetr18", name: "RT-DETRv2 r18", ref: "PekingU/rtdetr_v2_r18vd", task: "detection", plugin: "hf", lic: "green", license: "Apache-2.0" }],
+  datasets: [],
+  projects: [{ id: "p1", name: "Smoking", task: "detection", dataset: "smoking" }],
+  adapters: [{ id: "local", name: "This machine", auto: true, impl: "a:B", fields: [] }],
+  compute: [],
+  gpus: {},
+};
+const run = {
+  id: "r1", name: "quick", status: "finished", task: "detection", eval: { mAP50: 0.665, Recall: 0.573 }, eval_split: "test",
+  finished: "2026-12-19T19:00:00", started: "2026-12-19T17:00:00", model: { id: "rtdetr18" }, dataset: { id: "smoking" },
+  evaluation: { metrics: { mAP50: 0.665, Recall: 0.573 }, per_class: { cigarette: { Precision: 0.75, Recall: 0.72, boxes: 57 } } },
+};
+const analysis = {
+  split: "test", conf_threshold: 0.5, iou_threshold: 0.5, labels: ["cigarette"], created: "",
+  matrix: { rows: ["cigarette", "background"], cols: ["cigarette", "missed"], counts: [[41, 16], [14, 0]] },
+  totals: { images: 2, images_with_mistakes: 1, boxes: 57, missed: 16, false_alarm: 14, wrong_class: 0 },
+  images: [
+    { file: "bad.jpg", width: 100, height: 80, missed: 1, false_alarm: 1, wrong_class: 0, mistakes: 2,
+      truth: [{ label: "cigarette", box: [1, 1, 10, 10], outcome: "missed" }], predicted: [{ label: "cigarette", score: 0.6, box: [50, 50, 60, 60], outcome: "false_alarm" }] },
+    { file: "good.jpg", width: 100, height: 80, missed: 0, false_alarm: 0, wrong_class: 0, mistakes: 0, truth: [], predicted: [] },
+  ],
+};
+
+const posted: { url: string; body: unknown }[] = [];
+let hasAnalysis = true;
+
+function reply(data: unknown, status = 200) {
+  return Promise.resolve(new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } }));
+}
+
+beforeEach(() => {
+  posted.length = 0;
+  hasAnalysis = true;
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (init?.method === "POST") posted.push({ url, body });
+    if (url === "/api/registry") return reply(registry);
+    if (url === "/api/runs") return reply([run]);
+    if (url === "/api/runs/r1") return reply(run);
+    if (url.startsWith("/api/jobs?")) return reply([]);
+    if (url === "/api/runs/r1/analysis" && init?.method === "POST") return reply({ id: 7, kind: "analyze", status: "queued" }, 202);
+    if (url === "/api/runs/r1/analysis") return hasAnalysis ? reply(analysis) : reply({ detail: { message: "no analysis yet" } }, 404);
+    if (url === "/api/registry/model") {
+      return body.task === "nope"
+        ? reply({ detail: { message: "the new model entry has problems", problems: ["model 'm': unknown task 'nope'"] } }, 422)
+        : reply({ kind: "model", file: "models.json", entry: body }, 201);
+    }
+    return reply({ detail: { message: "not found" } }, 404);
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function wrap(ui: ReactNode, path = "/") {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const project = registry.projects[0];
+  return render(
+    <QueryClientProvider client={qc}>
+      <ProjectContext.Provider value={{ projects: [project], project, setProjectId: () => {} }}>
+        <MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>
+      </ProjectContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+
+describe("helpers", () => {
+  it("turns split image counts into percentages that add up to 100", () => {
+    expect(splitPercent({ train: { images: 896, boxes: 0, empty: 0 }, valid: { images: 112, boxes: 0, empty: 0 }, test: { images: 110, boxes: 0, empty: 0 } })).toEqual([80, 10, 10]);
+    expect(splitPercent({ train: { images: 2, boxes: 0, empty: 0 }, valid: { images: 1, boxes: 0, empty: 0 } })).toEqual([67, 33, 0]);
+    const p = splitPercent({ train: { images: 1, boxes: 0, empty: 0 }, valid: { images: 1, boxes: 0, empty: 0 }, test: { images: 1, boxes: 0, empty: 0 } });
+    expect(p.reduce((a, b) => a + b, 0)).toBe(100);
+  });
+
+  it("lists model, data and every setting for Compare", () => {
+    const c: CompareResult = {
+      runs: [
+        { id: "a", name: "A", status: "finished", model: { id: "rtdetr18" }, dataset: { name: "Smoking" }, eval: null, eval_split: "test", settings: { epochs: 10, imgsz: 512 }, subset: 300, preset: "fast", seconds: 1, license_class: "green" },
+        { id: "b", name: "B", status: "finished", model: { id: "rtdetr18" }, dataset: { name: "Smoking" }, eval: null, eval_split: "test", settings: { epochs: 40 }, subset: null, preset: "fast", seconds: 1, license_class: "green" },
+      ],
+      metrics: [],
+      differs: ["epochs", "subset"],
+      note: null,
+    };
+    const rows = compareRows(c, (id) => (id === "rtdetr18" ? "RT-DETRv2 r18" : undefined));
+    expect(rows.find((r) => r.key === "model")!.values).toEqual(["RT-DETRv2 r18", "RT-DETRv2 r18"]);
+    expect(rows.find((r) => r.key === "subset")!.values).toEqual(["300", "all images"]);
+    expect(rows.find((r) => r.key === "imgsz")!.values).toEqual(["512", "–"]);
+  });
+});
+
+describe("charts", () => {
+  it("writes every confusion-matrix count as text, with plain-language headings", () => {
+    render(<ConfusionMatrix {...analysis.matrix} />);
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("41")).toBeInTheDocument();
+    expect(within(table).getByRole("columnheader", { name: "found nothing" })).toBeInTheDocument();
+    expect(within(table).getByRole("rowheader", { name: "nothing there" })).toBeInTheDocument();
+  });
+
+  it("places video alerts on a timeline and seeks on click", () => {
+    const seek = vi.fn();
+    render(<Timeline duration={30} onSeek={seek} segments={[{ start: 8, end: 18, start_time: "00:08", end_time: "00:18", duration: 10, peak_score: 0.9 }]} />);
+    const seg = screen.getByRole("listitem", { name: "Alert from 00:08 to 00:18" });
+    expect(seg.style.left).toMatch(/^26\.6/);
+    fireEvent.click(seg);
+    expect(seek).toHaveBeenCalledWith(8);
+  });
+});
+
+describe("Plug-in registry", () => {
+  it("counts entries, and validates new ones through the backend", async () => {
+    wrap(<RegistryPage />);
+    expect(await screen.findByRole("tab", { name: /1\s*Models/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("RT-DETRv2 r18")).toBeInTheDocument();
+
+    const box = screen.getByRole("textbox", { name: "New model entry as JSON" });
+    fireEvent.change(box, { target: { value: "{ not json" } });
+    fireEvent.click(screen.getByRole("button", { name: "Validate and add" }));
+    expect(await screen.findByText(/Not valid JSON/)).toBeInTheDocument();
+    expect(posted).toHaveLength(0);
+
+    fireEvent.change(box, { target: { value: JSON.stringify({ id: "m", name: "M", ref: "x/y", task: "nope", plugin: "hf", lic: "grey", license: "?" }) } });
+    fireEvent.click(screen.getByRole("button", { name: "Validate and add" }));
+    expect(await screen.findByText("model 'm': unknown task 'nope'")).toBeInTheDocument();
+    expect(posted[0]).toEqual({ url: "/api/registry/model", body: expect.objectContaining({ id: "m", task: "nope" }) });
+  });
+});
+
+describe("Evaluate", () => {
+  it("shows the scores, the confusion matrix and the worst images first", async () => {
+    wrap(<Evaluate />, "/evaluate?run=r1");
+    expect(await screen.findByText("0.665")).toBeInTheDocument();
+    expect(await screen.findByText(/the model missed/)).toBeInTheDocument();
+    const figures = await screen.findAllByRole("img");
+    expect(figures[0]).toHaveAttribute("alt", "bad.jpg: 1 missed, 1 false alarm");
+    expect(figures).toHaveLength(1); // "All mistakes" hides the image that's all right
+  });
+
+  it("offers to find the mistakes when there's no analysis yet", async () => {
+    hasAnalysis = false;
+    wrap(<Evaluate />, "/evaluate?run=r1");
+    fireEvent.click(await screen.findByRole("button", { name: /Find the mistakes/ }));
+    await waitFor(() => expect(posted.map((p) => p.url)).toContain("/api/runs/r1/analysis"));
+  });
+});

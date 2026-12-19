@@ -1,6 +1,18 @@
 // The only way the UI talks to the backend (CLAUDE.md §3: the UI never does work itself).
 
-import type { Compute, ConfigCheck, MetricRow, Registry, RunView } from "./types";
+import type {
+  Analysis,
+  CompareResult,
+  Compute,
+  ConfigCheck,
+  DatasetCheck,
+  ExportInfo,
+  Job,
+  MetricRow,
+  Registry,
+  RunView,
+  Samples,
+} from "./types";
 
 /** An API error with the backend's message and, for invalid configs, its list of problems. */
 export class ApiError extends Error {
@@ -15,11 +27,12 @@ export class ApiError extends Error {
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
+  const form = body instanceof FormData;
   try {
     res = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined || form ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "Can't reach the backend. Start it with: uv run studio serve");
@@ -65,6 +78,52 @@ export const api = {
     request<{ rows: MetricRow[]; next: number }>("GET", `/api/runs/${encodeURIComponent(id)}/metrics?since=${since}`),
   logs: (id: string, tail = 300) =>
     request<{ lines: string[] }>("GET", `/api/runs/${encodeURIComponent(id)}/logs?tail=${tail}`),
+
+  // Data
+  checkDataset: (id: string) => request<DatasetCheck>("GET", `/api/datasets/${encodeURIComponent(id)}/check`),
+  checkFolder: (path: string) => request<DatasetCheck>("POST", "/api/data/check", { path }),
+  samples: (id: string, split: string, offset = 0, label?: string) =>
+    request<Samples>(
+      "GET",
+      `/api/datasets/${encodeURIComponent(id)}/samples?${q({ split, offset, limit: 12, label })}`,
+    ),
+  addEntry: (kind: string, entry: Record<string, unknown>) =>
+    request<{ kind: string; file: string; entry: Record<string, unknown> }>("POST", `/api/registry/${kind}`, entry),
+
+  // Evaluate / Compare
+  analysis: (id: string) => request<Analysis>("GET", `/api/runs/${encodeURIComponent(id)}/analysis`),
+  startAnalysis: (id: string) => request<Job>("POST", `/api/runs/${encodeURIComponent(id)}/analysis`),
+  compare: (ids: string[]) => request<CompareResult>("GET", `/api/compare?${q({ ids: ids.join(",") })}`),
+
+  // Try it / Export / jobs
+  predict: (id: string, file: File, conf: number) => {
+    const body = new FormData();
+    body.append("file", file);
+    body.append("conf", String(conf));
+    return request<Job>("POST", `/api/runs/${encodeURIComponent(id)}/predict`, body);
+  },
+  predictions: (id: string) => request<Job[]>("GET", `/api/runs/${encodeURIComponent(id)}/predictions`),
+  job: (id: number) => request<Job>("GET", `/api/jobs/${id}`),
+  jobs: (runId: string, kind: string) => request<Job[]>("GET", `/api/jobs?${q({ run_id: runId, kind })}`),
+  stopJob: (id: number) => request<Job>("POST", `/api/jobs/${id}/stop`),
+  exportInfo: (id: string) => request<ExportInfo>("GET", `/api/runs/${encodeURIComponent(id)}/export`),
+  exportRun: (id: string, format: string, acceptLicense: boolean) =>
+    request<Job>("POST", `/api/runs/${encodeURIComponent(id)}/export`, { format, accept_license: acceptLicense }),
+};
+
+function q(params: Record<string, string | number | undefined>) {
+  const s = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") s.set(k, String(v));
+  return s.toString();
+}
+
+/** URLs the browser loads directly (images, videos, downloads). */
+export const urls = {
+  datasetImage: (id: string, split: string, file: string) =>
+    `/api/datasets/${encodeURIComponent(id)}/image?${q({ split, file })}`,
+  runImage: (id: string, split: string, file: string) => `/api/runs/${encodeURIComponent(id)}/image?${q({ split, file })}`,
+  jobFile: (job: number, name: string) => `/api/jobs/${job}/files/${name.split("/").map(encodeURIComponent).join("/")}`,
+  exportZip: (id: string, format: string) => `/api/runs/${encodeURIComponent(id)}/exports/${encodeURIComponent(format)}/download`,
 };
 
 export function eventsUrl(id: string) {

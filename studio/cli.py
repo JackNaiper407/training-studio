@@ -7,6 +7,7 @@
     studio train FILE                 train + evaluate a run config on this machine
     studio train --resume RUN_FOLDER  continue a run that stopped partway (power cut, crash, Ctrl+C)
     studio predict MODEL --input F    run a trained model on an image, a folder of images or a video
+    studio evaluate RUN               where a trained model goes wrong on the test split (analysis.json)
     studio export RUN --format onnx   export a trained model for deployment (license-checked)
     studio serve [--open]             start the app and its backend (http://127.0.0.1:8765, this machine only)
 """
@@ -144,7 +145,7 @@ def cmd_predict(args: argparse.Namespace) -> int:
         model = load_model(args.model, args.device)
         print(f"Model : {model.detector.source}")
         what, out, summary = predict(model, args.input, args.out, args.conf, args.rate, args.window, args.min_hits,
-                                     alert)
+                                     alert, progress=not args.no_progress)
     except (ModelNotFound, PluginNotAvailable, FileNotFoundError, ValueError, NotImplementedError,
             RuntimeError) as e:
         return _print_problems("Can't predict", [str(e)])
@@ -167,6 +168,41 @@ def cmd_predict(args: argparse.Namespace) -> int:
         print(f"Alerts ({', '.join(summary['alert_classes'])}): {len(alerts)} segment(s)")
         for s in alerts:
             print(f"  {s['start_time']} -> {s['end_time']}  ({s['duration']:.1f} s, peak score {s['peak_score']:.2f})")
+    print(f"Saved to: {out}")
+    return 0
+
+
+def cmd_evaluate(args: argparse.Namespace) -> int:
+    import json
+
+    from studio.data.coco import DataError
+    from studio.eval.analysis import analyze
+    from studio.inference.models import ModelNotFound, load_model, run_data_root
+    from studio.plugins.frameworks import PluginNotAvailable
+
+    try:
+        model = load_model(args.run, args.device)
+        if model.kind != "run":
+            raise ModelNotFound(f"{model.path} is an export; give the run folder it came from")
+        if model.task != "detection":
+            raise NotImplementedError(f"`studio evaluate` supports detection models so far, not '{model.task}'")
+        data_root = Path(args.data) if args.data else run_data_root(model.path)
+        print(f"Model : {model.detector.source}")
+        print(f"Data  : {data_root} ({args.split} split)")
+        result = analyze(model.detector, data_root, args.split, args.conf, args.iou)
+    except (ModelNotFound, PluginNotAvailable, FileNotFoundError, ValueError, NotImplementedError) as e:
+        return _print_problems("Can't evaluate", [str(e)])
+    except DataError as e:
+        return _print_problems("Can't evaluate", e.problems)
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        return 130
+    out = model.path / "analysis.json"
+    out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+    t = result["totals"]
+    print(f"\n{t['images']} images, {t['boxes']} boxes; {t['images_with_mistakes']} images with mistakes: "
+          f"{t['missed']} missed, {t['false_alarm']} false alarms, {t['wrong_class']} wrong class "
+          f"(score >= {args.conf}, IoU >= {args.iou})")
     print(f"Saved to: {out}")
     return 0
 
@@ -267,7 +303,17 @@ def build_parser() -> argparse.ArgumentParser:
                                     "else all)")
     pr.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"],
                     help="for run folders (default auto)")
+    pr.add_argument("--no-progress", action="store_true", help="no progress bar; print a line every 5%% instead")
     pr.set_defaults(func=cmd_predict)
+
+    ev = sub.add_parser("evaluate", help="where a trained model goes wrong: confusion matrix and mistakes per image")
+    ev.add_argument("run", help="the run folder (runs/<name>-<date>-<time>)")
+    ev.add_argument("--split", default="test", choices=["test", "valid", "train"], help="split to check (default test)")
+    ev.add_argument("--data", help="dataset folder (default: the one the run trained on)")
+    ev.add_argument("--conf", type=float, default=0.5, help="minimum score for a detection (default 0.5)")
+    ev.add_argument("--iou", type=float, default=0.5, help="overlap needed to count as found (default 0.5)")
+    ev.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"], help="default auto")
+    ev.set_defaults(func=cmd_evaluate)
 
     ex = sub.add_parser("export", help="export a trained model for deployment")
     ex.add_argument("run", help="the run folder (runs/<name>-<date>-<time>)")

@@ -37,7 +37,7 @@ def entry(items: list[dict], id: str) -> dict:
 # ------------------------------------------------------------------ shipped registry
 def test_shipped_registry_loads():
     reg = load_registry(REGISTRY)
-    assert (len(reg.tasks), len(reg.plugins), len(reg.models)) == (8, 8, 24)
+    assert (len(reg.tasks), len(reg.plugins), len(reg.models)) == (8, 8, 23)
     assert (len(reg.adapters), len(reg.compute), len(reg.datasets), len(reg.projects)) == (6, 5, 5, 3)  # adapters: + "local" (This machine, Step 4)
     assert len(reg.gpus) == 13
 

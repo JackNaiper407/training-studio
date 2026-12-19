@@ -2,10 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import Layout from "./components/Layout";
 import { ProjectContext, useRegistry } from "./lib/queries";
+import Compare from "./pages/Compare";
+import Compute from "./pages/Compute";
+import Data from "./pages/Data";
+import Evaluate from "./pages/Evaluate";
+import Export from "./pages/Export";
+import RegistryPage from "./pages/RegistryPage";
 import RunDetail from "./pages/RunDetail";
 import Runs from "./pages/Runs";
-import Soon from "./pages/Soon";
 import Train from "./pages/Train";
+import TryIt from "./pages/TryIt";
 
 const PROJECT_KEY = "studio.project";
 
@@ -30,13 +36,13 @@ export default function App() {
           <Route path="train" element={<Train />} />
           <Route path="runs" element={<Runs />} />
           <Route path="runs/:id" element={<RunDetail />} />
-          <Route path="data" element={<Soon title="Data" what="Dataset stats, class balance, split, license and warnings." />} />
-          <Route path="evaluate" element={<Soon title="Evaluate" what="Scores per class, confusion matrix and a gallery of mistakes." />} />
-          <Route path="compare" element={<Soon title="Compare" what="Runs side by side, with the settings that differ highlighted." />} />
-          <Route path="try" element={<Soon title="Try it" what="Run a trained model on your own image or video." />} />
-          <Route path="export" element={<Soon title="Export" what="Export a trained model (ONNX first), with a license check." />} />
-          <Route path="compute" element={<Soon title="Compute" what="This machine and other compute backends." />} />
-          <Route path="registry" element={<Soon title="Plug-in registry" what="Tasks, plug-ins, models and backends, and adding new ones." />} />
+          <Route path="data" element={<Data />} />
+          <Route path="evaluate" element={<Evaluate />} />
+          <Route path="compare" element={<Compare />} />
+          <Route path="try" element={<TryIt />} />
+          <Route path="export" element={<Export />} />
+          <Route path="compute" element={<Compute />} />
+          <Route path="registry" element={<RegistryPage />} />
           <Route path="*" element={<Navigate to="/runs" replace />} />
         </Route>
       </Routes>

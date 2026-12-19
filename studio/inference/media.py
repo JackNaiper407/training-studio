@@ -112,6 +112,7 @@ def predict_video(detector: Detector, path: Path, out_dir: Path, threshold: floa
 
         bar = tqdm(total=total, unit="frame", desc=path.name)
 
+    step = max(1, (total or 0) // 20)  # without a progress bar: a log line every 5%
     dets: list[Detection] = []
     banner_classes: list[str] = []
     idx = checked = 0
@@ -139,6 +140,8 @@ def predict_video(detector: Detector, path: Path, out_dir: Path, threshold: floa
             idx += 1
             if bar is not None:
                 bar.update(1)
+            elif total and (idx % step == 0 or idx == total):
+                log(f"Checked {idx} of {total} frames ({100 * idx // total}%)")
     cap.release()
     writer.release()
     if bar is not None:

@@ -193,6 +193,9 @@ class ComputeInstance(_Entry):
     cost: float = Field(default=0, ge=0)  # USD per hour
     note: str = ""
     manual: bool = False
+    # The adapter's own fields (adapters[].fields), e.g. {"host": "gpu-box-2.local"}; filled by "Add backend".
+    # Never credentials: those stay in env vars or config files on the machine (CLAUDE.md §4).
+    config: dict[str, Any] = Field(default_factory=dict)
 
 
 class Dataset(_Entry):

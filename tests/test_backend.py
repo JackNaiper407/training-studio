@@ -192,7 +192,8 @@ def test_run_lifecycle_queue_start_progress_finish(api, tiny_detector, coco_data
     assert view["status"] == "finished" and view["eval"]["mAP50"] == 0.5
     assert view["progress"]["eta_seconds"] is None and not view["can_stop"] and not view["can_resume"]
     assert api.get(f"/api/runs/{rid}/eval").json()["metrics"]["mAP50"] == 0.5
-    assert [j["status"] for j in view["jobs"]] == ["finished"]
+    # ...and its mistake analysis for the Evaluate screen starts right away (a short job).
+    assert [(j["kind"], j["status"]) for j in view["jobs"]] == [("train", "finished"), ("analyze", "running")]
 
     # Live events for a finished run: one status event, the metrics, then end.
     with api.stream("GET", f"/api/runs/{rid}/events") as s:
@@ -359,6 +360,22 @@ def test_train_and_export_through_the_api_for_real(tiny_detector, coco_dataset, 
         with api.stream("GET", f"/api/runs/{rid}/events") as s:
             text = "".join(s.iter_text())
         assert "event: metrics" in text and "event: log" in text and text.rstrip().endswith('"finished"}')
+
+        # The finished training queued its mistake analysis; it runs `studio evaluate` for real.
+        wait(lambda: api.get(f"/api/runs/{rid}/analysis").status_code == 200)
+        analysis = api.get(f"/api/runs/{rid}/analysis").json()
+        assert analysis["labels"] == ["cigarette", "smoking"] and analysis["totals"]["images"] == 3
+        first = analysis["images"][0]["file"]
+        assert api.get(f"/api/runs/{rid}/image", params={"split": "test", "file": first}).status_code == 200
+
+        # Try it: upload an image and get the annotated copy back.
+        img = next((coco_dataset / "test").glob("*.jpg"))
+        p = api.post(f"/api/runs/{rid}/predict", files={"file": (img.name, img.read_bytes(), "image/jpeg")}).json()
+        wait(lambda: api.get(f"/api/jobs/{p['id']}").json()["status"] not in ("queued", "running"))
+        done = api.get(f"/api/jobs/{p['id']}").json()
+        assert done["status"] == "finished", done["log"]
+        shot = done["result"]["summary"]["images"][0]
+        assert shot["file"] == img.name and api.get(f"/api/jobs/{p['id']}/files/{shot['annotated']}").status_code == 200
 
         job = api.post(f"/api/runs/{rid}/export", json={"format": "onnx"}).json()
         end = time.time() + 300

@@ -1,0 +1,310 @@
+// Try it: upload an image or a video and run a trained model on it. Images come back with boxes drawn;
+// videos come back with a timeline of the moments the alert classes were seen.
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Square, Upload } from "lucide-react";
+import { useRef, useState } from "react";
+import { RunPicker, useSelectedRun } from "@/components/RunPicker";
+import { Badge, Button, Card, cn, inputClass, Label, Notice, PageHead, Spinner, StatusBadge } from "@/components/ui";
+import { api, ApiError, urls } from "@/lib/api";
+import { ACTIVE, when } from "@/lib/format";
+import type { Job, PredictResult, Segment } from "@/lib/types";
+
+function size(bytes: number) {
+  return bytes > 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`;
+}
+
+/** Alert segments on a strip as long as the video; click one to jump there. */
+export function Timeline({ duration, segments, onSeek }: { duration: number; segments: Segment[]; onSeek?: (t: number) => void }) {
+  return (
+    <div>
+      <div className="relative h-9 rounded-md bg-unk-bg" role="list" aria-label="Moments with an alert">
+        {segments.map((s) => (
+          <button
+            key={`${s.start}-${s.end}`}
+            type="button"
+            role="listitem"
+            onClick={() => onSeek?.(s.start)}
+            className="absolute top-0 h-full min-w-1.5 rounded-md bg-bad hover:brightness-110"
+            style={{ left: `${(100 * s.start) / duration}%`, width: `${(100 * Math.max(s.end - s.start, 0.01)) / duration}%` }}
+            title={`${s.start_time} → ${s.end_time} (peak score ${s.peak_score.toFixed(2)})`}
+            aria-label={`Alert from ${s.start_time} to ${s.end_time}`}
+          />
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[12px] text-mute tabular-nums">
+        <span>0:00</span>
+        <span>{Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, "0")}</span>
+      </div>
+    </div>
+  );
+}
+
+function VideoResult({ job, r }: { job: Job; r: PredictResult }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [playable, setPlayable] = useState(true);
+  const s = r.summary;
+  const alerts = s.alerts ?? [];
+  const seek = (t: number) => {
+    if (video.current) {
+      video.current.currentTime = t;
+      void video.current.play().catch(() => {});
+    }
+  };
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        {alerts.length ? <Badge tone="bad">{alerts.length} alert{alerts.length > 1 ? "s" : ""}</Badge> : <Badge tone="ok">No alerts</Badge>}
+        <span className="text-sm text-mute">
+          {s.video?.duration_time} · checked {s.settings?.frames_checked} frames ({s.settings?.checks_per_second} per second) · alert classes:{" "}
+          {(s.alert_classes ?? []).join(", ")}
+        </span>
+      </div>
+      {playable ? (
+        <video ref={video} src={urls.jobFile(job.id, job.input!.file)} controls className="max-h-[480px] w-full rounded-lg bg-black" onError={() => setPlayable(false)} />
+      ) : (
+        <Notice>This browser can't play the uploaded video format. The time ranges below still apply; download the annotated copy to watch it in VLC.</Notice>
+      )}
+      {s.video && <Timeline duration={s.video.duration} segments={alerts} onSeek={playable ? seek : undefined} />}
+      {alerts.length > 0 && (
+        <table className="w-full max-w-xl text-left text-[15px]">
+          <thead className="text-sm text-mute">
+            <tr>
+              <th className="py-1.5 pr-4 font-semibold">From</th>
+              <th className="py-1.5 pr-4 font-semibold">To</th>
+              <th className="py-1.5 pr-4 font-semibold">Length</th>
+              <th className="py-1.5 font-semibold">Peak score</th>
+            </tr>
+          </thead>
+          <tbody>
+            {alerts.map((a) => (
+              <tr key={a.start} className="border-t border-line">
+                <td className="py-1.5 pr-4">
+                  {playable ? (
+                    <button type="button" className="font-semibold underline" onClick={() => seek(a.start)}>
+                      {a.start_time}
+                    </button>
+                  ) : (
+                    a.start_time
+                  )}
+                </td>
+                <td className="py-1.5 pr-4">{a.end_time}</td>
+                <td className="py-1.5 pr-4">{a.duration.toFixed(1)} s</td>
+                <td className="py-1.5 tabular-nums">{a.peak_score.toFixed(2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {s.per_class && (
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">Per class</summary>
+          <ul className="mt-2 grid gap-1 text-[15px]">
+            {Object.entries(s.per_class).map(([c, segs]) => (
+              <li key={c}>
+                <b>{c}</b>: {segs.length ? segs.map((x) => `${x.start_time}–${x.end_time}`).join(", ") : "not seen"}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {s.files && (
+          <a className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line bg-panel px-4 font-semibold hover:border-mute" href={urls.jobFile(job.id, s.files.video)} download>
+            <Download className="size-4" aria-hidden /> Annotated video (MP4, plays in VLC)
+          </a>
+        )}
+        {s.files && (
+          <a className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line bg-panel px-4 font-semibold hover:border-mute" href={urls.jobFile(job.id, `${s.files.video.replace(/-annotated\.mp4$/, "")}-segments.json`)} download>
+            <Download className="size-4" aria-hidden /> Time ranges (JSON)
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ImageResult({ job, r }: { job: Job; r: PredictResult }) {
+  return (
+    <div className="grid gap-4">
+      {(r.summary.images ?? []).map((img) => (
+        <div key={img.annotated} className="grid gap-4 md:grid-cols-[minmax(0,2fr)_minmax(220px,1fr)]">
+          <img src={urls.jobFile(job.id, img.annotated)} alt={`${img.file} with the model's boxes`} className="w-full rounded-lg" />
+          <div>
+            <div className="mb-2">{img.alert ? <Badge tone="bad">Alert</Badge> : <Badge tone="ok">No alert</Badge>}</div>
+            {img.detections.length ? (
+              <ul className="grid gap-1 text-[15px]">
+                {img.detections.map((d, i) => (
+                  <li key={i} className="flex justify-between gap-3 border-b border-line py-1">
+                    <span>{d.label}</span>
+                    <span className="tabular-nums">{d.score.toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-mute">Nothing found at score ≥ {r.summary.threshold}.</p>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Result({ job }: { job: Job }) {
+  const qc = useQueryClient();
+  const stop = useMutation({ mutationFn: () => api.stopJob(job.id), onSuccess: () => qc.invalidateQueries({ queryKey: ["predictions"] }) });
+  const r = job.result as PredictResult | null | undefined;
+  return (
+    <Card
+      title={job.input?.name ?? `Job ${job.id}`}
+      action={
+        <span className="flex items-center gap-2">
+          <span className="text-sm text-mute">
+            {when(job.created)} · score ≥ {job.conf}
+          </span>
+          <StatusBadge status={job.status} />
+        </span>
+      }
+    >
+      {ACTIVE.has(job.status) && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Spinner label={job.status === "queued" ? "Waiting for this machine" : job.input?.media === "video" ? "Checking the video" : "Looking"} />
+          {job.last_line && <span className="font-mono text-[13px] text-mute">{job.last_line}</span>}
+          <Button size="sm" variant="danger" busy={stop.isPending} onClick={() => stop.mutate()}>
+            <Square className="size-3.5" aria-hidden /> Stop
+          </Button>
+        </div>
+      )}
+      {job.status === "failed" && <Notice tone="bad">{job.error ?? "It failed; see the log."}</Notice>}
+      {job.status === "cancelled" && <p className="text-mute">Stopped.</p>}
+      {job.status === "finished" && r?.what === "video" && <VideoResult job={job} r={r} />}
+      {job.status === "finished" && r?.what === "images" && <ImageResult job={job} r={r} />}
+    </Card>
+  );
+}
+
+export default function TryIt() {
+  const [run] = useSelectedRun();
+  const qc = useQueryClient();
+  const input = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [conf, setConf] = useState(0.5);
+  const [drag, setDrag] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
+  const preds = useQuery({
+    queryKey: ["predictions", run?.id],
+    queryFn: () => api.predictions(run!.id),
+    enabled: Boolean(run),
+    refetchInterval: (q) => (q.state.data?.some((j) => ACTIVE.has(j.status)) ? 1_500 : false),
+  });
+  const go = useMutation({
+    mutationFn: () => api.predict(run!.id, file!, conf),
+    onSuccess: (job) => {
+      setFile(null);
+      setOpen(job.id);
+      if (input.current) input.current.value = "";
+      qc.invalidateQueries({ queryKey: ["predictions", run?.id] });
+    },
+  });
+  const jobs = preds.data ?? [];
+  const current = jobs.find((j) => j.id === open) ?? jobs[0];
+  const err = go.error as ApiError | null;
+
+  return (
+    <>
+      <PageHead title="Try it" sub="Run a trained model on your own image or video. For video you get the moments it saw something, on a timeline." />
+      <RunPicker className="mb-4" filter={(r) => r.task === "detection"} />
+      {run && (
+        <div className="grid gap-4">
+          <Card title="Your file">
+            <div
+              onDragOver={(e) => (e.preventDefault(), setDrag(true))}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDrag(false);
+                if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+              }}
+              className={cn("grid place-items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center", drag ? "border-acc bg-sea" : "border-line")}
+            >
+              <Upload className="size-7 text-mute" aria-hidden />
+              <p>
+                Drop an image or a video here, or{" "}
+                <button type="button" className="font-semibold underline" onClick={() => input.current?.click()}>
+                  choose a file
+                </button>
+                .
+              </p>
+              <input
+                ref={input}
+                type="file"
+                className="sr-only"
+                accept="image/*,video/*,.mkv,.avi,.mpg,.mpeg,.wmv"
+                aria-label="Image or video"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+              {file && (
+                <p className="text-[15px]">
+                  <b>{file.name}</b> · {size(file.size)}
+                </p>
+              )}
+            </div>
+            <div className="mt-4 flex flex-wrap items-end gap-4">
+              <div className="w-64">
+                <Label htmlFor="ti-conf">Minimum score: {conf.toFixed(2)}</Label>
+                <input
+                  id="ti-conf"
+                  type="range"
+                  min={0.05}
+                  max={0.95}
+                  step={0.05}
+                  value={conf}
+                  onChange={(e) => setConf(Number(e.target.value))}
+                  className={cn(inputClass, "min-h-0 border-0 px-0 accent-acc")}
+                />
+              </div>
+              <Button variant="primary" disabled={!file} busy={go.isPending} onClick={() => go.mutate()}>
+                Run the model
+              </Button>
+            </div>
+            <p className="mt-2 text-sm text-mute">Lower the score to see more of what the model guesses; raise it for fewer false alarms.</p>
+            {err && (
+              <div className="mt-3">
+                <Notice tone="bad">
+                  {err.message}
+                  {err.problems.map((p) => (
+                    <div key={p}>{p}</div>
+                  ))}
+                </Notice>
+              </div>
+            )}
+          </Card>
+
+          {current && <Result key={current.id} job={current} />}
+
+          {jobs.length > 1 && (
+            <Card title="Earlier tries">
+              <ul className="grid gap-1">
+                {jobs.map((j) => (
+                  <li key={j.id}>
+                    <button
+                      type="button"
+                      onClick={() => setOpen(j.id)}
+                      className={cn("flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 text-left hover:bg-unk-bg", j.id === current?.id && "bg-sea")}
+                    >
+                      <span className="truncate">
+                        {j.input?.name} <span className="text-sm text-mute">· {when(j.created)}</span>
+                      </span>
+                      <StatusBadge status={j.status} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

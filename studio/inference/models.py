@@ -83,6 +83,16 @@ def _framework(info: dict[str, Any], registry: Registry | None):
     return load_framework(entry)
 
 
+def run_data_root(run_dir: Path) -> Path:
+    """The dataset folder a run trained on, from its run.json (relative paths start from the current folder).
+    Accepts either slash, so a run made on Windows still works on macOS and Linux."""
+    info = _read_json(Path(run_dir) / "run.json")
+    path = (info.get("dataset") or {}).get("path")
+    if not path:
+        raise ModelNotFound(f"{run_dir}: run.json doesn't say which dataset the run used; pass --data")
+    return Path(str(path).replace("\\", "/"))
+
+
 def load_model(path: str | Path, device: str = "auto", registry: Registry | None = None) -> LoadedModel:
     kind, where = locate(path)
     if kind == "onnx":

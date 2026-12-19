@@ -181,6 +181,16 @@ Which classes raise an alert comes from the dataset's `alert_classes` in the reg
 (for smoking: `cigarette` and `smoking`, not `not_smoking`); override with
 `--alert cigarette,smoking`. `--conf 0.5` is the minimum score for a box.
 
+See where a model goes wrong, image by image (the app's Evaluate screen does this for you):
+
+```sh
+uv run studio evaluate runs/<run>
+```
+
+It runs the model over the test images and writes `runs/<run>/analysis.json`: a confusion
+matrix (true class vs. what the model said, plus "missed" and "false alarm") and every image's
+mistakes, worst first. The app starts this automatically when a training finishes.
+
 Export for deployment (ONNX runs on CPUs, NVIDIA GPUs and edge devices, without PyTorch):
 
 ```sh
@@ -230,7 +240,24 @@ What works now:
   A run's page shows live progress, time left, the loss chart and the log, with **Stop**,
   **Resume** and **Duplicate** (start a new run from its settings), and its test scores
   per class when it finishes.
-- Data, Evaluate, Compare, Try it, Export, Compute and Plug-in registry come next.
+- **Data:** each dataset's real contents (images and boxes per split, class balance),
+  automatic warnings (few images, imbalanced classes, license), a preview of images with
+  their boxes, and **Add a dataset** from a folder on this machine.
+- **Evaluate:** a finished run's test scores, recall and precision per class, the confusion
+  matrix, and a gallery of its mistakes (missed, false alarm, wrong class), worst first.
+- **Compare:** up to four runs side by side, with the settings that differ highlighted.
+- **Try it:** upload an image or a video. Images come back with boxes; videos come back
+  with the alert time ranges on a timeline (click one to jump there), plus downloads of the
+  annotated video and the time ranges.
+- **Export:** ONNX, with the license check (models that aren't commercial-safe ask you to
+  confirm), the matching terminal command, and a **Download .zip** of the bundle.
+- **Compute:** this machine's real hardware, the other backends, and **Add a backend**
+  (its form comes from the adapter's fields). Kaggle and cloud can't run jobs until their
+  connectors are built (Step 6 and later).
+- **Plug-in registry:** every entry by kind, and adding one as JSON, checked before saving.
+
+Short jobs (predictions, mistake analysis, exports) run right away, even while a long
+training is going; trainings still run one at a time.
 
 **Working on the screens** (live reload): keep `uv run studio serve` running, and in a
 second terminal run `npm run dev` in `ui/`, then open http://localhost:5173.

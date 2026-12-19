@@ -4,7 +4,7 @@ Start it with `studio serve`; interactive API docs are at /docs. It listens on t
 has no login (single user, CLAUDE.md §11), so it checks the Host header (against DNS rebinding) and refuses
 changes from web pages on other sites (Origin header).
 
-Work happens in jobs (train, resume, export) that a worker runs on a compute adapter; for "This machine" that's
+Work happens in jobs (train, resume, export, predict, analyze) that a worker runs on a compute adapter; for "This machine" that's
 a separate `studio` process, so a crash in training can't take the API down.
 """
 
@@ -30,6 +30,7 @@ from pydantic import BaseModel
 
 from studio.backend.estimates import estimate
 from studio.backend.jobs import JobStore
+from studio.backend.media import add_media_routes, job_extras
 from studio.backend.runs import compare, find_runs, read_json, read_log, read_metrics, run_view
 from studio.backend.worker import Worker, log_tail
 from studio.core.config import ConfigError, RunConfig, dump_run_config, parse_run_config
@@ -140,6 +141,13 @@ class Backend:
         if d is None:
             raise HTTPException(404, {"message": f"no run '{run_id}'"})
         return d
+
+    def local_compute(self) -> str:
+        """The compute instance that is this machine (exports, predictions and analyses run here)."""
+        local = next((c.id for c in self.registry.compute if self.compute_status(c.id)["this_machine"]), None)
+        if local is None:
+            raise HTTPException(422, {"message": "no 'This machine' compute in the registry to run this on"})
+        return local
 
     def history(self) -> list[dict[str, Any]]:
         return [info for d in self.run_dirs().values() if (info := read_json(d / "run.json"))]
@@ -518,11 +526,7 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
                 "license_note": (run_dir / "LICENSE-NOTE.txt").read_text(encoding="utf-8")
                 if (run_dir / "LICENSE-NOTE.txt").exists() else None,
             })
-        local = next((c.id for c in backend.registry.compute
-                      if backend.compute_status(c.id)["this_machine"]), None)
-        if local is None:
-            raise HTTPException(422, {"message": "no 'This machine' compute in the registry to export on"})
-        job = backend.store.add("export", run_id, run_dir, local,
+        job = backend.store.add("export", run_id, run_dir, backend.local_compute(),
                                 {"format": body.format, "accept_license": body.accept_license},
                                 log_path=run_dir / f"export-{body.format}.log")
         return job_view(job.id)
@@ -538,11 +542,14 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
             folder = job.run_dir / "export" / job.args["format"]
             meta = read_json(folder / "studio-onnx.json")
             out["result"] = {"folder": str(folder), "meta": meta}
+        out.update(job_extras(job))
         return out
 
     @app.get("/api/jobs")
-    def jobs(status: str | None = None, limit: int = Query(100, ge=1, le=1000)):
-        rows = backend.store.list(status=tuple(status.split(",")) if status else None, limit=limit)
+    def jobs(status: str | None = None, run_id: str | None = None, kind: str | None = None,
+             limit: int = Query(100, ge=1, le=1000)):
+        rows = backend.store.list(status=tuple(status.split(",")) if status else None, run_id=run_id,
+                                  kind=tuple(kind.split(",")) if kind else None, limit=limit)
         return [r.to_json() for r in reversed(rows)]
 
     @app.get("/api/jobs/{job_id}")
@@ -558,6 +565,8 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
             raise HTTPException(409, {"message": f"job {job_id} is already {job.status}"})
         backend.worker.stop(job_id, force=force)
         return job_view(job_id)
+
+    add_media_routes(app, backend, job_view)
 
     # ------------------------------------------------------------------ the app's screens (last: catch-all)
     add_ui_routes(app, Path(settings.ui_dir) if settings.ui_dir else default_ui_dir())

@@ -19,6 +19,9 @@ from studio.runner.resume import run_is_busy
 
 # `studio train` exit codes (see cli.py): 0 finished, 3 stopped (Stop button), 130 Ctrl+C
 STOPPED_CODES = (3, 130)
+TRAINING = ("train", "resume")
+# Short jobs run next to a training instead of waiting hours behind it: one of these at a time per compute.
+LIGHT = ("export", "predict", "analyze")
 
 
 def log_tail(path: Path | None, lines: int = 200) -> list[str]:
@@ -89,7 +92,7 @@ class Worker:
         for job_id, job in list(self._jobs.items()):
             row = self.store.get(job_id)
             if row and row.status == "running":
-                self.stop(job_id, force=job.kind == "export")
+                self.stop(job_id, force=job.kind in LIGHT)
 
     def _loop(self) -> None:
         while not self._stop.is_set():
@@ -140,7 +143,11 @@ class Worker:
             except AdapterNotAvailable as e:
                 self.store.update(row.id, status="failed", ended=time.time(), error=str(e))
                 continue
-            if sum(1 for r in running if r.compute == row.compute) >= adapter.max_parallel:
+            same = [r for r in running if r.compute == row.compute]
+            if row.kind in LIGHT:
+                if any(r.kind in LIGHT for r in same):
+                    continue
+            elif sum(1 for r in same if r.kind not in LIGHT) >= adapter.max_parallel:
                 continue
             job = Job(row.id, row.kind, row.run_dir, self._command(row), self.home,
                       row.log_path or row.run_dir / f"{row.kind}.log", dict(row.args))
@@ -165,6 +172,13 @@ class Worker:
         if row.kind == "export":
             cmd = ["export", str(row.run_dir), "--format", row.args["format"]]
             return cmd + (["--accept-license"] if row.args.get("accept_license") else [])
+        if row.kind == "predict":
+            a = row.args
+            return ["predict", str(row.run_dir), "--input", a["input"], "--out", a["out"], "--conf", str(a["conf"]),
+                    "--rate", str(a.get("rate", 5.0)), "--no-progress"]
+        if row.kind == "analyze":
+            return ["evaluate", str(row.run_dir), "--split", row.args.get("split", "test"),
+                    "--conf", str(row.args.get("conf", 0.5))]
         raise ValueError(f"unknown job kind '{row.kind}'")
 
     def _finish(self, row: JobRow, code: int | None) -> None:
@@ -184,16 +198,24 @@ class Worker:
             if status == "failed":
                 error = (info.get("error") if info.get("status") == "failed" else None) \
                     or _last_session_problem(row.log_path) or f"exit code {code}"
-        elif row.kind == "export":
+        else:  # export, predict, analyze
             if code == 0:
                 status = "finished"
             elif row.stop_requested:
                 status = "cancelled"
             else:
                 error = _last_session_problem(row.log_path) or (
-                    "The backend restarted while exporting; start the export again." if code is None
+                    f"The backend restarted during the {row.kind}; start it again." if code is None
                     else f"exit code {code}")
         self.store.update(row.id, status=status, ended=time.time(), exit_code=code, error=error)
+        if row.kind in TRAINING and status == "finished" and code == 0:
+            info = _read_json(row.run_dir / "run.json") or {}
+            if info.get("task") == "detection" and not self.store.list(run_id=row.run_id, kind=("analyze",),
+                                                                       status=("queued", "running")):
+                # Ready for the Evaluate screen: find the model's mistakes on the split it was scored on.
+                self.store.add("analyze", row.run_id, row.run_dir, row.compute,
+                               {"split": info.get("eval_split") or "test", "conf": 0.5},
+                               log_path=row.run_dir / "analyze.log")
 
     # ------------------------------------------------------------------ actions
     def stop(self, job_id: int, force: bool = False) -> JobRow:
@@ -204,10 +226,10 @@ class Worker:
             return row
         if row.status == "queued":
             return self.store.update(job_id, status="cancelled", ended=time.time())
-        if row.kind in ("train", "resume"):
+        if row.kind in TRAINING:
             request_stop(row.run_dir)
         job = self._jobs.get(job_id)
-        if job is not None and (force or row.kind == "export"):
+        if job is not None and (force or row.kind in LIGHT):
             try:
                 self.adapter(row.compute).kill(job)
             except AdapterNotAvailable:

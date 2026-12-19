@@ -15,16 +15,16 @@ import { useCompute, useHealth, useProject } from "@/lib/queries";
 import { cn, inputClass, Notice } from "./ui";
 
 const NAV = [
-  { to: "/data", label: "Data", icon: Database, ready: false },
-  { to: "/train", label: "Train", icon: Play, ready: true },
-  { to: "/runs", label: "Runs", icon: ListChecks, ready: true },
-  { to: "/evaluate", label: "Evaluate", icon: BarChart3, ready: false },
-  { to: "/compare", label: "Compare", icon: GitCompareArrows, ready: false },
-  { to: "/try", label: "Try it", icon: Sparkles, ready: false },
-  { to: "/export", label: "Export", icon: PackageOpen, ready: false },
+  { to: "/data", label: "Data", icon: Database },
+  { to: "/train", label: "Train", icon: Play },
+  { to: "/runs", label: "Runs", icon: ListChecks },
+  { to: "/evaluate", label: "Evaluate", icon: BarChart3 },
+  { to: "/compare", label: "Compare", icon: GitCompareArrows },
+  { to: "/try", label: "Try it", icon: Sparkles },
+  { to: "/export", label: "Export", icon: PackageOpen },
   null,
-  { to: "/compute", label: "Compute", icon: Cpu, ready: false },
-  { to: "/registry", label: "Plug-in registry", icon: Puzzle, ready: false },
+  { to: "/compute", label: "Compute", icon: Cpu },
+  { to: "/registry", label: "Plug-in registry", icon: Puzzle },
 ];
 
 function ComputePill() {
@@ -65,13 +65,11 @@ export default function Layout() {
                   cn(
                     "flex min-h-11 shrink-0 items-center gap-2.5 rounded-lg p-2.5 whitespace-nowrap text-side-ink hover:bg-[#1f3744]",
                     isActive && "bg-[#bfe3ee] font-semibold text-[#13242e] hover:bg-[#bfe3ee]",
-                    !item.ready && "opacity-60",
                   )
                 }
               >
                 <item.icon className="size-[18px]" aria-hidden />
                 <span>{item.label}</span>
-                {!item.ready && <span className="ml-auto hidden text-[11px] tracking-wide uppercase md:inline">soon</span>}
               </NavLink>
             ),
           )}

@@ -1,7 +1,7 @@
 // One run: live progress, loss chart, log, Stop / Resume / Duplicate, and its test scores when finished.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy, Play, Square } from "lucide-react";
+import { ArrowLeft, BarChart3, Copy, PackageOpen, Play, Sparkles, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import LossChart from "@/components/LossChart";
@@ -189,6 +189,21 @@ export default function RunDetail() {
               <Button variant="primary" busy={resume.isPending} onClick={() => resume.mutate()}>
                 <Play className="size-4" aria-hidden /> Resume
               </Button>
+            )}
+            {r.status === "finished" && (
+              <>
+                <Button onClick={() => navigate(`/evaluate?run=${encodeURIComponent(r.id)}`)}>
+                  <BarChart3 className="size-4" aria-hidden /> Evaluate
+                </Button>
+                {r.task === "detection" && (
+                  <Button onClick={() => navigate(`/try?run=${encodeURIComponent(r.id)}`)}>
+                    <Sparkles className="size-4" aria-hidden /> Try it
+                  </Button>
+                )}
+                <Button onClick={() => navigate(`/export?run=${encodeURIComponent(r.id)}`)}>
+                  <PackageOpen className="size-4" aria-hidden /> Export
+                </Button>
+              </>
             )}
             <Button onClick={() => navigate(`/train?from=${encodeURIComponent(r.id)}`)}>
               <Copy className="size-4" aria-hidden /> Duplicate
