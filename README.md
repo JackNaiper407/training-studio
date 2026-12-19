@@ -16,6 +16,24 @@ Works on Windows, macOS and Linux, with or without a GPU. The project uses
 [uv](https://docs.astral.sh/uv/), which installs the right Python (3.12) and the
 right PyTorch build for each machine from one lockfile (`uv.lock`).
 
+### 0. Sign in to GitHub (once per machine)
+
+The repo is private, so `git clone` needs you to be signed in. Install the
+GitHub CLI and sign in through your browser:
+
+**macOS**
+
+```sh
+brew install gh        # needs Homebrew: https://brew.sh
+gh auth login --web --git-protocol https
+```
+
+**Windows:** download the GitHub CLI from https://cli.github.com, then run the
+same `gh auth login --web --git-protocol https` in a new terminal.
+
+Answer **Yes** if it asks to authenticate Git with your GitHub credentials. Your
+login is stored in the system keychain, never in the project.
+
 ### 1. Install uv (once per machine)
 
 **macOS / Linux**
