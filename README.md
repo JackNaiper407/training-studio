@@ -17,6 +17,26 @@ Works on Windows, macOS and Linux, with or without a GPU. The project uses
 [uv](https://docs.astral.sh/uv/), which installs the right Python (3.12) and the
 right PyTorch build for each machine from one lockfile (`uv.lock`).
 
+### Setting up a new machine: checklist
+
+Everything is installed once per machine. Only the first three are needed to train
+and use the command line; the rest add the app and the desktop app.
+
+| What | Needed for | Windows | macOS |
+|---|---|---|---|
+| Git + GitHub CLI (`gh`) | getting the code (private repo) | Git for Windows + https://cli.github.com | `xcode-select --install` (includes Git), `brew install gh` |
+| uv | Python, PyTorch, the `studio` command | step 1 below | step 1 below |
+| (the project itself) | everything | step 2 below | step 2 below |
+| Node.js 20+ (LTS) | the app's screens | https://nodejs.org (installer or zip) | `brew install node` or https://nodejs.org |
+| Rust | the desktop app | https://rustup.rs (`rustup-init.exe`) | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
+| C++ build tools | the desktop app | Visual Studio **Build Tools**, workload "Desktop development with C++" (about 6 GB, needs admin) | `xcode-select --install` (already done above) |
+| WebView2 | the desktop app | already part of Windows 10/11 | not needed (uses Safari's engine) |
+| Kaggle CLI (optional) | training on Kaggle's free GPUs | `uv sync --extra kaggle`, then `uv run kaggle auth login` | same |
+
+Order: GitHub sign-in → uv → clone + `uv sync` → `uv run studio check`. Then, for the app,
+Node.js and the `ui` build ([The app](#the-app)); for the desktop app, Rust and the C++
+build tools ([The desktop app](#the-desktop-app)).
+
 ### 0. Sign in to GitHub (once per machine)
 
 The repo is private, so `git clone` needs you to be signed in. Install the
@@ -312,8 +332,8 @@ What works now:
 - **Export:** ONNX, with the license check (models that aren't commercial-safe ask you to
   confirm), the matching terminal command, and a **Download .zip** of the bundle.
 - **Compute:** this machine's real hardware, the other backends, and **Add a backend**
-  (its form comes from the adapter's fields). Kaggle and cloud can't run jobs until their
-  connectors are built (Step 6 and later).
+  (its form comes from the adapter's fields). Kaggle runs jobs once you're signed in (see
+  section 4 above); Colab gives you a notebook to run; cloud comes later.
 - **Plug-in registry:** every entry by kind, and adding one as JSON, checked before saving.
 
 Short jobs (predictions, mistake analysis, exports) run right away, even while a long
@@ -322,6 +342,60 @@ training is going; trainings still run one at a time.
 **Working on the screens** (live reload): keep `uv run studio serve` running, and in a
 second terminal run `npm run dev` in `ui/`, then open http://localhost:5173.
 `npm test` runs the UI tests.
+
+## The desktop app
+
+> **Work in progress (Step 7):** the code is written but hasn't been built on a real machine yet,
+> so treat these steps as untested until then.
+
+The same screens in their own window, with no browser or terminal: the app starts the
+backend for this project folder, shows the screens, and when you close the window it
+stops the backend cleanly (trainings on this machine save a checkpoint so you can resume;
+Kaggle runs keep going). If `studio serve` is already running for this project, the app
+uses it and leaves it running.
+
+**Once per machine**, on top of the [checklist](#setting-up-a-new-machine-checklist):
+
+- **Windows:** install Rust (https://rustup.rs, run `rustup-init.exe`, accept the defaults)
+  and Visual Studio Build Tools with "Desktop development with C++". Install the Build
+  Tools first: without them the Rust installer offers to install the full Visual Studio.
+  WebView2 is already part of Windows 10 and 11.
+- **macOS:** `xcode-select --install`, then
+  `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`.
+
+**Build it** (the screens must be built first, see [The app](#the-app)):
+
+```sh
+cd desktop
+npm install
+npm run build
+```
+
+The first build downloads and compiles about 400 Rust packages, so it takes a while
+(about 15–25 minutes on a 2-core laptop); later builds take a minute or two. You get:
+
+| | App | Installer |
+|---|---|---|
+| Windows | `desktop/src-tauri/target/release/training-studio.exe` | `desktop/src-tauri/target/release/bundle/nsis/*-setup.exe` |
+| macOS | `desktop/src-tauri/target/release/bundle/macos/Training Studio.app` | `desktop/src-tauri/target/release/bundle/dmg/*.dmg` |
+
+`npm run dev` in `desktop/` runs it without the release build (faster to compile, with a
+console for messages).
+
+**How it finds things:**
+
+- **The project folder:** the app looks in `STUDIO_PROJECT_DIR`, then in its settings file
+  `desktop.json`, then in the folders around the app itself. A build inside the project
+  finds it on its own and writes it to `desktop.json`, so an installed copy finds it too.
+  The settings file is in `%APPDATA%\io.github.jacknaiper407.trainingstudio\` on Windows
+  and `~/Library/Application Support/io.github.jacknaiper407.trainingstudio/` on macOS.
+- **uv:** on your PATH, or in its usual install folders; set `STUDIO_UV` to its full path if
+  it's somewhere else.
+- **Python isn't inside the app (yet):** the app runs `uv run studio serve` in the project,
+  so the project and its `uv sync` must be on the machine. The first start can take a minute
+  or two if packages need installing.
+- **Backend log:** `.studio/desktop-backend.log` in the project. If the backend can't start,
+  the window shows the error and the end of this log.
 
 ## The backend API (what the app's screens use)
 
@@ -359,7 +433,8 @@ How it behaves:
 - **It listens on this machine only** and has no login. Don't start it with `--host 0.0.0.0`
   on a network you don't trust.
 
-Kaggle and cloud compute are listed but can't run jobs yet (Kaggle comes in build Step 6).
+Kaggle runs jobs once you've signed in (section 4 above); cloud compute is listed but can't run
+jobs yet.
 
 ### Working from two machines
 

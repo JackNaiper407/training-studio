@@ -53,6 +53,10 @@ class BackendSettings:
     adapter_factory: Callable = load_adapter
     event_interval: float = 1.0                    # seconds between live-progress checks
     ui_dir: str | Path | None = None               # the built app (ui/dist); None = this repo's ui/dist
+    # Clean shutdown on request (the desktop app): POST /api/shutdown with this token in the
+    # X-Studio-Shutdown header calls request_shutdown. None = the endpoint is switched off.
+    shutdown_token: str | None = None
+    request_shutdown: Callable[[], None] | None = None
 
 
 def default_ui_dir() -> Path:
@@ -244,6 +248,19 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
     def health():
         return {"ok": True, "api_version": API_VERSION, "home": str(backend.home),
                 "registry": str(backend.registry_dir)}
+
+    @app.post("/api/shutdown", status_code=202)
+    def shutdown(request: Request):
+        import hmac
+
+        token = settings.shutdown_token
+        if not token or settings.request_shutdown is None:
+            raise HTTPException(404, {"message": "shutdown on request isn't switched on for this backend"})
+        given = request.headers.get("x-studio-shutdown", "")
+        if not hmac.compare_digest(given.encode(), token.encode()):
+            raise HTTPException(403, {"message": "wrong shutdown token"})
+        settings.request_shutdown()
+        return {"ok": True, "message": "shutting down; running trainings on this machine save a checkpoint"}
 
     @app.get("/api/system")
     def system():

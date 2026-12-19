@@ -62,7 +62,9 @@ class KaggleCli:
         try:
             out = subprocess.run([sys.executable, "-m", "kaggle", *args], capture_output=True, text=True,
                                  encoding="utf-8", errors="replace", timeout=timeout or self.timeout,
-                                 stdin=subprocess.DEVNULL)
+                                 stdin=subprocess.DEVNULL,
+                                 # no console window flashing up each minute when the backend has none (desktop app)
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired as e:
             raise KaggleError(f"kaggle {args[0]} {args[1] if len(args) > 1 else ''} took too long") from e
         text = (out.stdout or "") + (out.stderr or "")

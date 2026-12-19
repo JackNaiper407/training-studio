@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Training Studio</title>
+<style>
+  :root { color-scheme: light dark; --ink: #1f2430; --muted: #5b6474; --surface: #f6f7fb; --card: #ffffff;
+          --accent: #3b5bdb; --bad: #b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8eaf0; --muted: #a3abbb; --surface: #14171f; --card: #1c2029; --accent: #8da2fb; --bad: #f97066; }
+  }
+  html, body { height: 100%; margin: 0; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--surface); color: var(--ink);
+         display: grid; place-items: center; }
+  main { width: min(560px, 90vw); background: var(--card); border-radius: 12px; padding: 32px;
+         box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { margin: 8px 0; color: var(--muted); }
+  .bar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 18%, transparent);
+         overflow: hidden; margin: 20px 0 8px; }
+  .bar::after { content: ""; display: block; height: 100%; width: 35%; border-radius: 2px; background: var(--accent);
+                animation: slide 1.4s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  #error { display: none; }
+  #error h2 { color: var(--bad); font-size: 16px; margin: 0 0 8px; }
+  pre { background: var(--surface); padding: 12px; border-radius: 8px; white-space: pre-wrap; word-break: break-word;
+        font-size: 12px; max-height: 260px; overflow: auto; color: var(--ink); }
+  body.failed #starting { display: none; }
+  body.failed #error { display: block; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Training Studio</h1>
+  <section id="starting" aria-live="polite">
+    <p id="status">Starting the backend…</p>
+    <div class="bar" role="progressbar" aria-label="Starting"></div>
+    <p>The first start on a machine can take a minute or two while Python packages are installed.</p>
+  </section>
+  <section id="error" role="alert">
+    <h2>The backend didn't start</h2>
+    <p id="message"></p>
+    <pre id="details"></pre>
+  </section>
+</main>
+<script>
+  // The desktop shell calls these through window.eval while it starts the backend.
+  window.showStatus = (text) => { document.getElementById("status").textContent = text; };
+  window.showError = (message, details) => {
+    document.getElementById("message").textContent = message;
+    document.getElementById("details").textContent = details || "";
+    document.body.classList.add("failed");
+  };
+</script>
+</body>
+</html>

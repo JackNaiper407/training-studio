@@ -1,0 +1,20 @@
+[package]
+name = "training-studio"
+version = "0.1.0"
+description = "Training Studio desktop app: train and evaluate any ML model"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }   # Apache-2.0 OR MIT
+serde_json = "1"                           # Apache-2.0 OR MIT
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

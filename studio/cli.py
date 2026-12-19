@@ -285,13 +285,27 @@ def cmd_import_run(args: argparse.Namespace) -> int:
     return 0
 
 
+SHUTDOWN_TOKEN_ENV = "STUDIO_SHUTDOWN_TOKEN"
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
+    import os
+
     import uvicorn
 
     from studio.backend.app import BackendSettings, create_app
 
+    server: uvicorn.Server | None = None
+
+    def request_shutdown() -> None:
+        if server is not None:
+            server.should_exit = True   # uvicorn stops cleanly: the worker checkpoints running trainings
+
+    # The desktop app passes a secret in this variable (not as an argument, which other programs can see).
+    token = os.environ.pop(SHUTDOWN_TOKEN_ENV, None) or None
     try:
-        app = create_app(BackendSettings(home=Path(args.home), registry_dir=args.registry, host=args.host))
+        app = create_app(BackendSettings(home=Path(args.home), registry_dir=args.registry, host=args.host,
+                                         shutdown_token=token, request_shutdown=request_shutdown))
     except RegistryError as e:
         return _print_problems("Registry is invalid", e.problems)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
@@ -309,7 +323,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
         import webbrowser
 
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="warning"))
+    if args.exit_with_parent:
+        from studio.backend.parent import watch_parent
+
+        watch_parent(args.exit_with_parent, request_shutdown)
+    server.run()
     return 0
 
 
@@ -390,6 +409,8 @@ def build_parser() -> argparse.ArgumentParser:
                                                 "(default: the current folder)")
     sv.add_argument("--registry", help="registry folder (default: the repo's registry/)")
     sv.add_argument("--open", action="store_true", help="open the app in the browser once the server is up")
+    sv.add_argument("--exit-with-parent", type=int, metavar="PID",
+                    help="shut down cleanly when process PID ends (used by the desktop app)")
     sv.set_defaults(func=cmd_serve)
 
     co = sub.add_parser("colab", help="write a Colab notebook that trains a run config (you run it in Colab)")
