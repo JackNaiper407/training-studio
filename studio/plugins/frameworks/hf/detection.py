@@ -238,7 +238,8 @@ def train(ctx: RunContext) -> TrainResult:
         fp16=fp16,
         use_cpu=ctx.device == "cpu",
         dataloader_num_workers=0 if ctx.device == "cpu" else min(4, max(0, (os.cpu_count() or 2) // 2)),
-        logging_steps=max(1, min(20, steps_per_epoch)),
+        # Every 20 steps, but at least ~10 points per run so short runs still draw a loss curve.
+        logging_steps=max(1, min(20, steps_per_epoch * int(s["epochs"]) // 10)),
         report_to="none",
         seed=ctx.run.config.seed,
         disable_tqdm=not ctx.progress,

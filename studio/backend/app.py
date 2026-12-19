@@ -25,7 +25,7 @@ import yaml
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from studio.backend.estimates import estimate
@@ -51,6 +51,47 @@ class BackendSettings:
     start_worker: bool = True                      # tests drive the worker by hand
     adapter_factory: Callable = load_adapter
     event_interval: float = 1.0                    # seconds between live-progress checks
+    ui_dir: str | Path | None = None               # the built app (ui/dist); None = this repo's ui/dist
+
+
+def default_ui_dir() -> Path:
+    return Path(__file__).resolve().parents[2] / "ui" / "dist"
+
+
+NOT_BUILT = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Training Studio</title>
+<body style="font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 16px">
+<h1>Training Studio</h1>
+<p>The backend is running, but the app's screens haven't been built on this machine yet.
+In a terminal, in the project folder:</p>
+<pre style="background:#eef;padding:12px;border-radius:8px">cd ui
+npm install
+npm run build</pre>
+<p>Then reload this page. The API itself works already: <a href="/docs">API docs</a>.</p>
+</body></html>
+"""
+
+
+def add_ui_routes(app: FastAPI, ui_dir: Path) -> None:
+    """Serve the built app: its files, and index.html for every other path so the app's own links work
+    (/runs/abc on reload). Checked per request, so building the app while the server runs just works."""
+    ui_dir = ui_dir.resolve()
+    index = ui_dir / "index.html"
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def ui(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, {"message": f"no API route /{path}"})
+        if not index.is_file():
+            return HTMLResponse(NOT_BUILT)
+        if path:
+            f = (ui_dir / path).resolve()
+            if f.is_file() and f.is_relative_to(ui_dir):
+                # Built assets have content hashes in their names, so they never change.
+                cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+                return FileResponse(f, headers={"Cache-Control": cache})
+            if path.startswith("assets/"):
+                raise HTTPException(404, {"message": f"no file /{path}"})
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 class ConfigBody(BaseModel):
@@ -518,4 +559,6 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
         backend.worker.stop(job_id, force=force)
         return job_view(job_id)
 
+    # ------------------------------------------------------------------ the app's screens (last: catch-all)
+    add_ui_routes(app, Path(settings.ui_dir) if settings.ui_dir else default_ui_dir())
     return app

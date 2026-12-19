@@ -375,3 +375,39 @@ def test_resumed_runs_dont_teach_the_estimate(api, tiny_detector, coco_dataset):
     write_run(api.backend.home / "runs" / "resumed", resumes=[{"from_step": 3}])
     est = api.post("/api/estimate", json={"config": run_config(tiny_detector, coco_dataset)}).json()
     assert "rough default" in est["basis"]
+
+
+# --------------------------------------------------------------------------- the app's screens (Step 5)
+def _ui_client(tmp_path, ui_dir):
+    from fastapi.testclient import TestClient
+
+    from studio.backend.app import BackendSettings, create_app
+
+    return TestClient(create_app(BackendSettings(home=tmp_path, start_worker=False, ui_dir=ui_dir)))
+
+
+def test_serves_built_app_and_falls_back_to_index(tmp_path):
+    ui = tmp_path / "dist"
+    (ui / "assets").mkdir(parents=True)
+    (ui / "index.html").write_text("<!doctype html><div id=root></div>", encoding="utf-8")
+    (ui / "assets" / "app-123.js").write_text("console.log(1)", encoding="utf-8")
+    (tmp_path / "secret.txt").write_text("nope", encoding="utf-8")
+    with _ui_client(tmp_path, ui) as c:
+        r = c.get("/")
+        assert r.status_code == 200 and "id=root" in r.text and r.headers["cache-control"] == "no-cache"
+        r = c.get("/assets/app-123.js")
+        assert r.status_code == 200 and "immutable" in r.headers["cache-control"]
+        assert c.get("/runs/some-run-id").text == c.get("/").text      # the app's own links work on reload
+        assert c.get("/assets/missing.js").status_code == 404
+        assert "nope" not in c.get("/../secret.txt").text
+        assert "nope" not in c.get("/%2e%2e/secret.txt").text
+        r = c.get("/api/does-not-exist")                               # API mistakes stay JSON 404s
+        assert r.status_code == 404 and r.json()["detail"]["message"].startswith("no API route")
+        assert c.get("/api/health").json()["ok"] is True
+        assert c.get("/docs").status_code == 200
+
+
+def test_explains_how_to_build_when_app_missing(tmp_path):
+    with _ui_client(tmp_path, tmp_path / "no-such-dist") as c:
+        r = c.get("/train")
+        assert r.status_code == 200 and "npm run build" in r.text

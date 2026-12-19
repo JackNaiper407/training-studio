@@ -8,7 +8,7 @@
     studio train --resume RUN_FOLDER  continue a run that stopped partway (power cut, crash, Ctrl+C)
     studio predict MODEL --input F    run a trained model on an image, a folder of images or a video
     studio export RUN --format onnx   export a trained model for deployment (license-checked)
-    studio serve                      start the backend API (http://127.0.0.1:8765, this machine only)
+    studio serve [--open]             start the app and its backend (http://127.0.0.1:8765, this machine only)
 """
 
 from __future__ import annotations
@@ -203,7 +203,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"! Listening on {args.host}: anyone who can reach this machine can use the API (it has no login).",
               file=sys.stderr)
-    print(f"Training Studio backend: http://{args.host}:{args.port}  (API docs: /docs; Ctrl+C to stop)")
+    from studio.backend.app import default_ui_dir
+
+    shown = f"[{args.host}]" if ":" in args.host else args.host
+    url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else shown}:{args.port}/"
+    print(f"Training Studio: {url}  (API docs: {url}docs; Ctrl+C to stop)")
+    if not (default_ui_dir() / "index.html").is_file():
+        print("  The app's screens aren't built yet: run `npm install` and `npm run build` in the ui folder.")
+    if args.open:
+        import threading
+        import webbrowser
+
+        threading.Timer(1.5, webbrowser.open, args=(url,)).start()
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
@@ -266,13 +277,14 @@ def build_parser() -> argparse.ArgumentParser:
                     help="confirm you accept the license terms of a model that isn't green")
     ex.set_defaults(func=cmd_export)
 
-    sv = sub.add_parser("serve", help="start the backend API that the app's screens talk to")
+    sv = sub.add_parser("serve", help="start the app and the backend API its screens talk to")
     sv.add_argument("--host", default="127.0.0.1",
                     help="address to listen on (default 127.0.0.1: this machine only; the API has no login)")
     sv.add_argument("--port", type=int, default=8765, help="port (default 8765)")
     sv.add_argument("--home", default=".", help="project folder: runs/, data paths and the job database "
                                                 "(default: the current folder)")
     sv.add_argument("--registry", help="registry folder (default: the repo's registry/)")
+    sv.add_argument("--open", action="store_true", help="open the app in the browser once the server is up")
     sv.set_defaults(func=cmd_serve)
     return parser
 

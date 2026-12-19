@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+/* Colours from the prototype (prototype/index.html), light and dark. No web fonts or CDNs: the desktop app
+   has to work offline. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbfbf2, #0d1c24);
+  --panel: light-dark(#ffffff, #13242e);
+  --ink: light-dark(#13242e, #e6eef1);
+  --mute: light-dark(#4f6470, #9db1ba);
+  --line: light-dark(#dfe3d6, #26404d);
+  --side: #13242e;
+  --side-ink: #d8e6ec;
+  --sea: light-dark(#bfe3ee, #1d4554);
+  --sea-ink: light-dark(#0e4a5e, #bfe3ee);
+  --acc: #d6127e;
+  --acc-ink: #ffffff;
+  --brown: light-dark(#a8551b, #e39a62);
+  --ok: light-dark(#1d6b3a, #7fd39c);
+  --ok-bg: light-dark(#dcf1e2, #163a26);
+  --warn-bg: light-dark(#fbe9d8, #3d2a17);
+  --bad: light-dark(#b3123d, #ff8fae);
+  --bad-bg: light-dark(#fbe0e6, #41172a);
+  --unk-bg: light-dark(#e9ecef, #26343c);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-line: var(--line);
+  --color-side: var(--side);
+  --color-side-ink: var(--side-ink);
+  --color-sea: var(--sea);
+  --color-sea-ink: var(--sea-ink);
+  --color-acc: var(--acc);
+  --color-acc-ink: var(--acc-ink);
+  --color-brown: var(--brown);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --color-unk-bg: var(--unk-bg);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--acc);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

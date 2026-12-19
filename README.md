@@ -197,7 +197,46 @@ with Pillow rather than PyTorch, so scores can differ by a few hundredths at mos
 The annotated video uses the `mp4v` codec: it plays in VLC and most players, but some
 browsers need it converted to H.264 first.
 
-## The backend API (what the app's screens will use)
+## The app
+
+The app's screens run in your browser and talk to the backend on this machine.
+
+**Once per machine**, install [Node.js](https://nodejs.org) 20 or newer (LTS), then build the screens:
+
+```sh
+cd ui
+npm install
+npm run build
+cd ..
+```
+
+Do the build again after pulling changes to `ui/`.
+
+**Every time:**
+
+```sh
+uv run studio serve --open
+```
+
+This starts the backend and opens **http://127.0.0.1:8765** in your browser. Press Ctrl+C
+in the terminal to stop it (running trainings stop cleanly and can be resumed).
+
+What works now:
+
+- **Train:** pick the task, dataset, model and compute; choose a preset or change settings
+  (the form comes from the plug-in's settings in the registry); see the time, memory, cost
+  and license estimate; start.
+- **Runs:** every run, including those started with `studio train` from a terminal.
+  A run's page shows live progress, time left, the loss chart and the log, with **Stop**,
+  **Resume** and **Duplicate** (start a new run from its settings), and its test scores
+  per class when it finishes.
+- Data, Evaluate, Compare, Try it, Export, Compute and Plug-in registry come next.
+
+**Working on the screens** (live reload): keep `uv run studio serve` running, and in a
+second terminal run `npm run dev` in `ui/`, then open http://localhost:5173.
+`npm test` runs the UI tests.
+
+## The backend API (what the app's screens use)
 
 ```sh
 uv run studio serve
