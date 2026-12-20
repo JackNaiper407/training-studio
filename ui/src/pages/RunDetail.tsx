@@ -1,7 +1,7 @@
 // One run: live progress, loss chart, log, Stop / Resume / Duplicate, and its test scores when finished.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BarChart3, Copy, PackageOpen, Play, Sparkles, Square } from "lucide-react";
+import { ArrowLeft, BarChart3, Copy, PackageOpen, Play, Sparkles, Square, TrendingUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import LossChart from "@/components/LossChart";
@@ -206,6 +206,14 @@ export default function RunDetail() {
                 <Button onClick={() => navigate(`/export?run=${encodeURIComponent(r.id)}`)}>
                   <PackageOpen className="size-4" aria-hidden /> Export
                 </Button>
+                {r.task === "detection" && (
+                  <Button
+                    onClick={() => navigate(`/train?from=${encodeURIComponent(r.id)}&continue=1`)}
+                    title="Start a new training from this run's trained model, e.g. with more data"
+                  >
+                    <TrendingUp className="size-4" aria-hidden /> Train more from this model
+                  </Button>
+                )}
               </>
             )}
             <Button onClick={() => navigate(`/train?from=${encodeURIComponent(r.id)}`)}>

@@ -203,6 +203,10 @@ export interface RunView {
   /** What Try it accepts for this run's task ("image", "video"); empty when Try it and Evaluate's mistakes can't run it. */
   try_media?: ("image" | "video")[];
   alert_settings?: AlertSettings | null;
+  /** The run folder (for "Train more from this model"). */
+  path?: string;
+  /** The run whose trained model this run began from, if any. */
+  start_from?: string | null;
   model: { id?: string; ref?: string; name?: string; plugin?: string; license?: string } | null;
   dataset: { id?: string; name?: string; path?: string; license?: string } | null;
   compute: string | null;
@@ -503,6 +507,7 @@ export interface CompareResult {
     subset: number | null;
     classes?: string[] | null;
     extra_train?: { path: string; name?: string; license?: string; lic?: string }[];
+    start_from?: string | null;
     preset: string | null;
     seconds: number | null;
     license_class: LicenseClass | null;

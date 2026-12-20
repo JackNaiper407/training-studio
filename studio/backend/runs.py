@@ -105,6 +105,8 @@ def run_view(run_id: str, run_dir: Path, store: JobStore, detail: bool = False) 
         "subset": info.get("subset", summary.get("subset")),
         "classes": info.get("classes"),
         "extra_train": info.get("extra_train") or [],
+        "start_from": info.get("start_from"),
+        "path": run_dir.as_posix(),             # for "Train more from this model" (start_from)
         "progress": progress,
         "eval": info.get("eval"),
         "eval_split": info.get("eval_split"),
@@ -174,7 +176,7 @@ def compare(views: list[dict[str, Any]]) -> dict[str, Any]:
     keys = sorted({k for v in views for k in (v.get("settings") or {})})
     rows = {k: [(v.get("settings") or {}).get(k) for v in views] for k in keys}
     differs = [k for k, vals in rows.items() if len({json.dumps(x, sort_keys=True) for x in vals}) > 1]
-    for extra in ("subset", "preset", "classes", "extra_train"):
+    for extra in ("subset", "preset", "classes", "extra_train", "start_from"):
         vals = [v.get(extra) for v in views]
         if len({json.dumps(x) for x in vals}) > 1:
             differs.append(extra)
@@ -185,6 +187,7 @@ def compare(views: list[dict[str, Any]]) -> dict[str, Any]:
                   "dataset": v["dataset"], "eval": v.get("eval"), "eval_split": v.get("eval_split"),
                   "settings": v.get("settings"), "subset": v.get("subset"), "preset": v.get("preset"),
                   "classes": v.get("classes"), "extra_train": v.get("extra_train") or [],
+                  "start_from": v.get("start_from"),
                   "seconds": v.get("seconds"), "license_class": v.get("license_class")} for v in views],
         "metrics": metric_names,
         "differs": differs + (["model"] if len(set(models)) > 1 else []) + (["dataset"] if len(set(datasets)) > 1 else []),

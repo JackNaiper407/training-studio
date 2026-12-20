@@ -15,6 +15,7 @@ so it also works for models and data that aren't in the registry.
     settings: {batch: 4}         # overrides; everything else comes from the plug-in's defaults
     subset: 300                  # optional: train on 300 random training images (or a fraction, 0.25)
     classes: [cigarette, smoking]  # optional (detection): train only these classes; other boxes are left out
+    start_from: runs/my-run-...  # optional (detection): begin from this finished run's trained model
     extra_train:                 # optional: more training images from other COCO folders (e.g. hard negatives)
       - {path: data/hard-negatives/smoking, license: "Frames from your own videos", lic: grey}
     tracking: auto               # auto | mlflow | none (a metrics.jsonl file is always written)
@@ -112,6 +113,10 @@ class RunConfig(_Base):
     # validation, test); their images stay, as pictures with nothing of these classes in them.
     classes: list[Annotated[str, Field(min_length=1)]] | None = Field(default=None, min_length=1)
     extra_train: list[ExtraData] = Field(default_factory=list)
+    # Detection: a finished run folder. Training begins from its trained model instead of the model's download,
+    # to improve it with more data (keep its data in too: training on new data alone makes it forget). The model
+    # must be the same one the run trained (same architecture).
+    start_from: str | None = Field(default=None, min_length=1)
     bake_off: BakeOff | None = None
     seed: int = 42
     output_dir: str = "runs"
@@ -237,6 +242,13 @@ def resolve_run(cfg: RunConfig, reg: Registry) -> ResolvedRun:
                 p.append(f"classes: {unknown} aren't classes of the dataset; it has {sorted(known)}")
         if dataset is not None and dataset.alert_classes:
             dataset.alert_classes = [c for c in dataset.alert_classes if c in cfg.classes] or None
+
+    if cfg.start_from is not None:
+        if task.id != "detection":
+            p.append(f"start_from: continuing from a trained model works for detection for now, not '{task.id}'")
+        if compute is not None and compute.adapter != "local":
+            p.append(f"start_from: only works on This machine for now (the trained model isn't sent to "
+                     f"'{compute.name}')")
 
     if cfg.extra_train:
         if dataset is not None and dataset.format != "COCO JSON":

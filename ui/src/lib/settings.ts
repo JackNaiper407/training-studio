@@ -93,7 +93,21 @@ export interface TrainForm {
   extraTrain?: { path: string; name?: string; license: string; lic: string }[];
   /** Detection: train only these classes (`classes` in the config). Unset or empty = all of the dataset's. */
   classes?: string[];
+  /** Detection: begin from this finished run's trained model (`start_from`, the run folder). */
+  startFrom?: string;
 }
+
+export type ExtraTrain = NonNullable<TrainForm["extraTrain"]>[number];
+
+/** The form's extra training folders with `entry` added (on) or taken out (off), matched by path. */
+export function toggleExtra(list: TrainForm["extraTrain"], entry: ExtraTrain, on: boolean): ExtraTrain[] {
+  const rest = (list ?? []).filter((x) => x.path !== entry.path);
+  return on ? [...rest, entry] : rest;
+}
+
+/** Settings for "Train more from this model": a shorter, gentler training than the first one (it already knows
+ *  the task), unless the plug-in has no such settings. */
+export const CONTINUE_SETTINGS: Record<string, SettingValue> = { epochs: 15, lr: 0.00002, warmup: 100 };
 
 /** The run config sent to the backend: the same shape as configs/examples/*.yaml. */
 export function buildConfig(form: TrainForm, fields: Setting[]): Record<string, unknown> {
@@ -112,6 +126,7 @@ export function buildConfig(form: TrainForm, fields: Setting[]): Record<string, 
   if (subset !== undefined) cfg.subset = subset;
   if (form.extraTrain?.length) cfg.extra_train = form.extraTrain;
   if (form.classes?.length) cfg.classes = form.classes;
+  if (form.startFrom) cfg.start_from = form.startFrom;
   return cfg;
 }
 
@@ -127,6 +142,16 @@ export function formFromRun(run: RunView, project: string | null): Partial<Train
   out.subset = run.subset == null ? "" : String(run.subset);
   out.classes = run.classes?.length ? [...run.classes] : undefined;
   out.extraTrain = (run.extra_train ?? []).map((x) => ({ path: x.path, name: x.name, license: x.license ?? "Unknown", lic: x.lic ?? "grey" }));
+  out.startFrom = run.start_from ?? undefined;
   out.name = run.name ? `${run.name}-copy` : "";
   return out;
+}
+
+/** A form that improves `run`'s trained model: same model, data and classes, starting from its weights, with a
+ *  shorter and gentler training (CONTINUE_SETTINGS, only for settings the plug-in has). */
+export function continueFromRun(run: RunView, project: string | null, fields: Setting[]): Partial<TrainForm> {
+  const out = formFromRun(run, project);
+  const keys = new Set(fields.map((f) => f.k));
+  const gentle = Object.fromEntries(Object.entries(CONTINUE_SETTINGS).filter(([k]) => keys.has(k)));
+  return { ...out, startFrom: run.path, compute: "local", values: { ...(out.values ?? {}), ...gentle }, name: run.name ? `${run.name}-more` : "" };
 }

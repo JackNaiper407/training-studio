@@ -27,6 +27,7 @@ export function compareRows(c: CompareResult, modelName: (id?: string) => string
       label: "Extra training images",
       values: runs.map((r) => (r.extra_train?.length ? r.extra_train.map((x) => x.name ?? x.path).join(", ") : "none")),
     },
+    { key: "start_from", label: "Started from", values: runs.map((r) => (r.start_from ? r.start_from.split("/").pop()! : "the original model")) },
   ];
   const keys = [...new Set(runs.flatMap((r) => Object.keys(r.settings ?? {})))].sort();
   for (const k of keys) rows.push({ key: k, label: k, values: runs.map((r) => (r.settings && k in r.settings ? String(r.settings[k]) : "–")) });

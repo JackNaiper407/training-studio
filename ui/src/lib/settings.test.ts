@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lossSeries } from "@/components/LossChart";
 import { duration } from "./format";
-import { buildConfig, coerce, currentValue, formFromRun, licenseAllowed, overrides, parseSubset, settingsFor, type TrainForm } from "./settings";
+import { buildConfig, coerce, continueFromRun, currentValue, formFromRun, licenseAllowed, overrides, parseSubset, settingsFor, toggleExtra, type TrainForm } from "./settings";
 import type { Plugin, RunView, Setting } from "./types";
 
 const epochs: Setting = { k: "epochs", l: "Epochs", t: "number", d: 40, min: 1, max: 500, p: { fast: 15, balanced: 40, accurate: 80 } };
@@ -90,6 +90,27 @@ describe("settings form", () => {
     expect(buildConfig({ ...form, classes: undefined }, settingsFor(plugin, "detection"))).not.toHaveProperty("classes");
     const run = { task: "detection", classes: ["smoking"], extra_train: [{ path: "data/hard-negatives/smoking", lic: "grey" }] } as unknown as RunView;
     expect(formFromRun(run, null)).toMatchObject({ classes: ["smoking"], extraTrain: [{ path: "data/hard-negatives/smoking", license: "Unknown", lic: "grey" }] });
+  });
+
+  it("mixes in extra datasets one by one, by path", () => {
+    const hn = { path: "data/hard-negatives/smoking", license: "Own", lic: "grey" };
+    const other = { path: "data/more-smoking", name: "More smoking", license: "CC BY 4.0", lic: "green" };
+    let list = toggleExtra(undefined, hn, true);
+    list = toggleExtra(list, other, true);
+    expect(list.map((x) => x.path)).toEqual([hn.path, other.path]);
+    expect(toggleExtra(list, hn, false)).toEqual([other]);         // unticking one keeps the other
+    expect(toggleExtra(list, other, true)).toHaveLength(2);         // no duplicates
+  });
+
+  it("trains more from a run: its weights, data and classes, a shorter gentler training", () => {
+    const run = { name: "full", path: "/home/runs/full-1", task: "detection", model: { id: "rtdetr18" }, dataset: { id: "smoking" }, compute: "kaggle",
+                  preset: "balanced", settings: { batch: 4, epochs: 40 }, classes: ["smoking"], subset: null } as unknown as RunView;
+    const fields = settingsFor(plugin, "detection");
+    const form = continueFromRun(run, "p1", fields);
+    expect(form).toMatchObject({ startFrom: "/home/runs/full-1", compute: "local", model: "rtdetr18", classes: ["smoking"], name: "full-more" });
+    expect(form.values?.epochs).toBe(15);                          // shorter than the first training
+    expect(form.values?.batch).toBe(4);                            // the rest stays as it was
+    expect(buildConfig({ ...(form as TrainForm), task: "detection", dataset: "smoking", preset: "balanced", subset: "" }, fields).start_from).toBe("/home/runs/full-1");
   });
 
   it("copies an earlier run for Duplicate", () => {

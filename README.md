@@ -315,6 +315,20 @@ From a terminal: `uv run studio video-test runs/<run>`. Hard negatives come from
 so they are marked grey (license unknown) until you change `lic` in their `studio-dataset.json`;
 a model trained with them asks for confirmation before export.
 
+### 6. Improve a trained model with more data
+
+Train on the old data **and** the new data together: a model trained on new data alone forgets
+what it knew.
+
+- **Train more from this model** (on a finished run's page) starts a new training from that
+  run's trained model, with the same data and classes and a shorter, gentler training (15 epochs,
+  a lower learning rate). Under **Also train on**, tick the extra datasets to mix in (add a
+  dataset first on the Data screen). Their class names must match (`smoking`, `cigarette`); only
+  their training images are used, so the test scores stay comparable.
+- In a config: `start_from: runs/<run>` and `extra_train: [{path: data/<folder>, license: ..., lic: ...}]`.
+
+Compare the new run with the old one on **Compare** and on **Evaluate → Video test**.
+
 ## The app
 
 The app's screens run in your browser and talk to the backend on this machine.

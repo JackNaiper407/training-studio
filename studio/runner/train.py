@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from studio.core.config import ConfigError, ResolvedRun, RunConfig, dump_run_config, load_run_config, resolve_run
-from studio.core.licenses import DESCRIPTION
+from studio.core.licenses import DESCRIPTION, worst
 from studio.core.registry import Registry, load_registry
 from studio.data import SUPPORTED_FORMATS
 
@@ -81,9 +81,38 @@ def prepare(config: str | Path | RunConfig, registry: Registry | None = None, ba
         problems.append(f"data_path: folder not found: {run.dataset.path} (relative paths start from {base})")
     if run.dataset.format not in SUPPORTED_FORMATS:
         problems.append(f"dataset format '{run.dataset.format}' can't be read yet; supported: {sorted(SUPPORTED_FORMATS)}")
+    for i, extra in enumerate(cfg.extra_train):
+        if not (base / extra.path).is_dir():
+            problems.append(f"extra_train[{i}]: folder not found: {extra.path} (relative paths start from {base})")
+    if cfg.start_from:
+        problems += _check_start_from(run, base / cfg.start_from)
     if problems:
         raise ConfigError(problems)
     return run
+
+
+def _check_start_from(run: ResolvedRun, folder: Path) -> list[str]:
+    """`start_from` must be a finished run of the same model and task; its license class carries over."""
+    where = f"start_from: {run.config.start_from}"
+    try:
+        prev = json.loads((folder / "run.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [f"{where}: not a run folder (no readable run.json)"]
+    if prev.get("status") != "finished" or not (folder / "model" / "config.json").is_file():
+        return [f"{where}: that run hasn't finished, so it has no trained model to start from"]
+    if prev.get("task") != run.task.id:
+        return [f"{where}: that run is a '{prev.get('task')}' model, not '{run.task.id}'"]
+    prev_model = prev.get("model") or {}
+    same_id = bool(prev_model.get("id")) and prev_model.get("id") == run.model.id
+    same_ref = bool(prev_model.get("ref")) and prev_model.get("ref") == run.model.ref
+    if prev_model.get("plugin") != run.plugin.id or not (same_id or same_ref):
+        return [f"{where}: that run trained '{prev_model.get('name') or prev_model.get('id') or prev_model.get('ref')}'; "
+                f"set model to the same one (the trained weights only fit that architecture)"]
+    prev_lic = prev.get("license_class", "grey")
+    if worst(run.license_class, prev_lic) != run.license_class:
+        run.license_class = worst(run.license_class, prev_lic)
+        run.warnings.append(f'The run it starts from is marked "{prev_lic}", so this run is too.')
+    return []
 
 
 def _resume_info(run_dir: Path) -> dict[str, Any]:
@@ -150,8 +179,15 @@ def train(
     if resume is None:
         name = cfg.name or f"{run.model.id or 'model'}-{run.dataset.id or 'data'}"
         if run_dir is None:
-            run_dir = Path(cfg.output_dir) / f"{name}-{datetime.now():%Y%m%d-%H%M%S}"
-            run_dir.mkdir(parents=True, exist_ok=False)
+            stem = Path(cfg.output_dir) / f"{name}-{datetime.now():%Y%m%d-%H%M%S}"
+            run_dir, n = stem, 1
+            while True:  # two runs of one config started in the same second get -2, -3, ... (like the backend)
+                try:
+                    run_dir.mkdir(parents=True, exist_ok=False)
+                    break
+                except FileExistsError:
+                    n += 1
+                    run_dir = stem.with_name(f"{stem.name}-{n}")
         else:
             run_dir = Path(run_dir)
             run_dir.mkdir(parents=True, exist_ok=True)  # the backend may have made it, for the log file
@@ -213,6 +249,7 @@ def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path,
         "subset": cfg.subset,
         "classes": cfg.classes,                      # None = every class of the dataset
         "extra_train": [x.model_dump(by_alias=True, exclude_none=True) for x in cfg.extra_train],
+        "start_from": cfg.start_from,                # the run whose trained model this one began from
         "seed": cfg.seed,
         "versions": _versions(),
     })

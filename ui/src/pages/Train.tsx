@@ -3,7 +3,7 @@
 // settings list.
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Code2, RotateCcw, Search } from "lucide-react";
+import { Check, ChevronDown, Code2, RotateCcw, Search, TrendingUp } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Badge, Button, Card, cn, inputClass, Label, LicenseBadge, Notice, PageHead, Spinner } from "@/components/ui";
@@ -12,6 +12,7 @@ import { useCompute, useDatasets, useProject, useRegistry } from "@/lib/queries"
 import {
   buildConfig,
   coerce,
+  continueFromRun,
   currentValue,
   formFromRun,
   isAdvanced,
@@ -21,6 +22,7 @@ import {
   PRESETS,
   presetValue,
   settingsFor,
+  toggleExtra,
   type TrainForm,
 } from "@/lib/settings";
 import type { Model, Plugin, Registry, Setting, SettingValue } from "@/lib/types";
@@ -154,6 +156,7 @@ export default function Train() {
   const { project } = useProject();
   const [params, setParams] = useSearchParams();
   const fromRun = params.get("from");
+  const continuing = Boolean(fromRun) && params.get("continue") === "1"; // "Train more from this model"
   const navigate = useNavigate();
   const qc = useQueryClient();
 
@@ -169,18 +172,21 @@ export default function Train() {
   // Fill the form: from a run being duplicated, else from the project's task and dataset.
   useEffect(() => {
     if (!reg.data) return;
-    const key = fromRun ? `run:${fromRun}` : `project:${project?.id ?? ""}`;
+    const key = fromRun ? `run:${fromRun}:${continuing}` : `project:${project?.id ?? ""}`;
     if (initFor.current === key) return;
     if (fromRun) {
       if (!runQ.data) return;
       const base = defaultsFor(reg.data, runQ.data.task ?? project?.task ?? "detection");
-      setForm({ name: "", project: project?.id ?? null, compute: "local", preset: "balanced", subset: "", ...base, ...formFromRun(runQ.data, project?.id ?? null) } as TrainForm);
+      const runModel = reg.data.models.find((m) => m.id === runQ.data!.model?.id);
+      const runFields = settingsFor(reg.data.plugins.find((p) => p.id === runModel?.plugin), runQ.data.task ?? "");
+      const from = continuing ? continueFromRun(runQ.data, project?.id ?? null, runFields) : formFromRun(runQ.data, project?.id ?? null);
+      setForm({ name: "", project: project?.id ?? null, compute: "local", preset: "balanced", subset: "", ...base, ...from } as TrainForm);
     } else {
       const task = project?.task ?? reg.data.tasks[0]?.id ?? "detection";
       setForm({ name: "", project: project?.id ?? null, compute: "local", preset: "balanced", subset: "", ...defaultsFor(reg.data, task, project?.dataset) });
     }
     initFor.current = key;
-  }, [reg.data, runQ.data, fromRun, project]);
+  }, [reg.data, runQ.data, fromRun, continuing, project]);
 
   // Switching project starts a fresh form (and forgets a duplicated run).
   const lastProject = useRef(project?.id);
@@ -230,8 +236,15 @@ export default function Train() {
   };
 
   const datasets = (datasetsQ.data ?? registry.datasets).filter((d) => d.task === form.task);
+  const trainedClasses = (() => {
+    const all = Object.keys(datasets.find((d) => d.id === form.dataset)?.classes ?? {});
+    return form.classes?.length ? form.classes : all;
+  })();
+  // Other datasets of the task that can be mixed in (COCO JSON, like extra_train needs).
+  const otherDatasets = datasets.filter((d) => d.id !== form.dataset && d.format === "COCO JSON");
   const models = registry.models
     .filter((m) => m.task === form.task)
+    .filter((m) => !form.startFrom || m.id === form.model) // the trained weights only fit their own model
     .filter((m) => licenseAllowed(m, licFilter) || m.id === form.model)
     .filter((m) => {
       const q = modelSearch.trim().toLowerCase();
@@ -261,7 +274,12 @@ export default function Train() {
       <PageHead
         title="Train"
         sub={
-          fromRun ? (
+          fromRun && continuing ? (
+            <>
+              Improving the trained model of <b>{fromRun}</b>: same data and classes, a shorter and gentler training. Add new data below, then
+              start.
+            </>
+          ) : fromRun ? (
             <>
               Settings copied from <b>{fromRun}</b>. Change anything, then start.
             </>
@@ -273,6 +291,18 @@ export default function Train() {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid gap-4">
+          {form.startFrom && (
+            <Notice>
+              <span>
+                <TrendingUp className="mr-1 inline size-4" aria-hidden />
+                <b>Starting from a trained model:</b> <code className="font-mono text-[13px]">{form.startFrom.split("/").pop()}</code>. Training
+                continues from what it already learned. Keep its data in and add new data, so it doesn't forget.{" "}
+                <button type="button" className="font-semibold underline" onClick={() => set({ startFrom: undefined })}>
+                  Start from the original model instead
+                </button>
+              </span>
+            </Notice>
+          )}
           <Card title="1. Task and data">
             <div className="grid gap-4 sm:grid-cols-[minmax(0,240px)_1fr]">
               <div>
@@ -345,9 +375,7 @@ export default function Train() {
                       onChange={(e) => {
                         const hn = dataset.hard_negatives!;
                         set({
-                          extraTrain: e.target.checked
-                            ? [{ path: hn.path, name: hn.name, license: hn.license, lic: hn.lic }]
-                            : [],
+                          extraTrain: toggleExtra(form.extraTrain, { path: hn.path, name: hn.name, license: hn.license, lic: hn.lic }, e.target.checked),
                         });
                       }}
                     />
@@ -360,6 +388,52 @@ export default function Train() {
                       </span>
                     </span>
                   </label>
+                )}
+                {dataset && form.task === "detection" && otherDatasets.length > 0 && (
+                  <fieldset className="rounded-lg border border-line p-3">
+                    <legend className="px-1 text-sm text-mute">Also train on</legend>
+                    <div className="grid gap-2">
+                      {otherDatasets.map((d) => {
+                        const on = Boolean(form.extraTrain?.some((x) => x.path === d.path));
+                        const theirs = Object.keys(d.classes ?? {});
+                        const match = theirs.filter((c) => trainedClasses.includes(c));
+                        const ignored = theirs.filter((c) => !trainedClasses.includes(c));
+                        return (
+                          <label key={d.id} className="flex items-start gap-2 text-[15px]">
+                            <input
+                              type="checkbox"
+                              className="mt-1 size-4"
+                              checked={on}
+                              disabled={!d.available || !d.path}
+                              onChange={(e) =>
+                                set({ extraTrain: toggleExtra(form.extraTrain, { path: d.path!, name: d.name, license: d.license, lic: d.lic }, e.target.checked) })
+                              }
+                            />
+                            <span className="grid gap-1">
+                              <span className="flex flex-wrap items-center gap-2">
+                                <b>{d.name}</b>
+                                <LicenseBadge lic={d.lic} text={d.license} />
+                                {!d.available && <Badge tone="warn">No files here</Badge>}
+                                {d.format !== "COCO JSON" && <Badge tone="warn">{d.format}: not supported here</Badge>}
+                              </span>
+                              {theirs.length > 0 && match.length === 0 ? (
+                                <span className="text-sm text-bad">
+                                  None of its classes ({theirs.join(", ")}) match {trainedClasses.join(", ")}: its images would count as having
+                                  nothing to find. Use the same class names.
+                                </span>
+                              ) : (
+                                <span className="text-sm text-mute">
+                                  {match.length ? `Adds its ${match.join(", ")} boxes` : "Adds its images"}
+                                  {ignored.length ? `; ${ignored.join(", ")} boxes are left out` : ""}. Its training images only (validation and test
+                                  stay {dataset.name}'s, so scores stay comparable).
+                                </span>
+                              )}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
                 )}
               </div>
             </div>

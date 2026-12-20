@@ -128,10 +128,14 @@ def train(ctx: RunContext) -> TrainResult:
     train_split, notes = merge_extra(train_split, [x.path for x in ctx.run.config.extra_train])
     for note in notes:
         ctx.log(note)
+    extra = len(train_split.images) - used
     ctx.log(f"Classes: {labels.names}  |  train {used}" + (f" of {total} (subset)" if used < total else "")
-            + f" images, valid {len(valid_split.images)}")
+            + (f" + {extra} extra" if extra else "") + f" images, valid {len(valid_split.images)}")
 
     ref = ctx.run.model.ref
+    if ctx.run.config.start_from:  # improve an earlier run's trained model instead of starting from the download
+        ref = str(Path(ctx.run.config.start_from) / "model")
+        ctx.log(f"Starting from the trained model in {ctx.run.config.start_from}")
     processor = _load_processor(ref, int(s["imgsz"]))
     model = AutoModelForObjectDetection.from_pretrained(
         ref, id2label=labels.id2label, label2id=labels.label2id,
