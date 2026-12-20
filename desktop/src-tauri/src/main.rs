@@ -275,7 +275,8 @@ fn set_backend(app: &AppHandle, backend: Backend) {
 }
 
 fn backend_exit_code(app: &AppHandle) -> Option<String> {
-    let mut slot = app.state::<BackendState>().0.lock().ok()?;
+    let state = app.state::<BackendState>();
+    let mut slot = state.0.lock().ok()?;
     let child = slot.as_mut()?.child.as_mut()?;
     match child.try_wait() {
         Ok(Some(status)) => Some(status.code().map(|c| c.to_string()).unwrap_or_else(|| "none".into())),
