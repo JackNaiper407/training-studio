@@ -339,6 +339,13 @@ export interface ClassifyResult {
   summary: { model?: string; alert_classes?: string[] | null; images: ClassifiedImage[] };
 }
 
+/** One checked video frame from a prediction's <name>-detections.jsonl (boxes in video pixels: x1, y1, x2, y2). */
+export interface CheckedFrame {
+  frame: number;
+  time: number;
+  detections: { label: string; score: number; box: number[] }[];
+}
+
 export interface DetectResult {
   what: "images" | "video";
   summary: {
@@ -347,7 +354,7 @@ export interface DetectResult {
     images?: { file: string; annotated: string; width: number; height: number; alert: boolean; detections: { label: string; score: number; box: number[] }[] }[];
     input?: string;
     video?: { fps: number; frames: number; duration: number; duration_time: string; width: number; height: number };
-    settings?: { threshold: number; checks_per_second: number; frames_checked: number; window: number; min_hits: number };
+    settings?: { threshold: number; checks_per_second: number; check_every_frames?: number; frames_checked: number; window: number; min_hits: number };
     alerts?: Segment[];
     per_class?: Record<string, Segment[]>;
     files?: { video: string; detections: string };

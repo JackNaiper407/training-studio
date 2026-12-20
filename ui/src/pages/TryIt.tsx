@@ -3,13 +3,13 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Square, Upload } from "lucide-react";
-import { useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { RunPicker, useSelectedRun } from "@/components/RunPicker";
 import { HBars } from "@/components/viz";
 import { Badge, Button, Card, cn, inputClass, Label, Notice, PageHead, Spinner, StatusBadge } from "@/components/ui";
 import { api, ApiError, urls } from "@/lib/api";
 import { ACTIVE, score, when } from "@/lib/format";
-import type { ClassifyResult, DetectResult, Job, PredictResult, Segment } from "@/lib/types";
+import type { CheckedFrame, ClassifyResult, DetectResult, Job, PredictResult, Segment } from "@/lib/types";
 
 function size(bytes: number) {
   return bytes > 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`;
@@ -101,12 +101,116 @@ export function Timeline({
   );
 }
 
+/** The checked frame to show at time `t`: the last one at or before `t`, if it is at most `maxGap` seconds old
+ *  (frames are checked about 5 times a second; between checks the last boxes stay up). -1 = none. */
+export function frameAt(frames: CheckedFrame[], t: number, maxGap: number) {
+  let lo = 0;
+  let hi = frames.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid].time <= t + 1e-3) {
+      found = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return found >= 0 && t - frames[found].time <= maxGap ? found : -1;
+}
+
+export function parseFrames(text: string): CheckedFrame[] {
+  return text
+    .split("\n")
+    .filter((line) => line.trim())
+    .map((line) => JSON.parse(line) as CheckedFrame)
+    .sort((a, b) => a.time - b.time);
+}
+
+/** The model's boxes drawn over the playing video, following its current time. The SVG uses the video's own
+ *  pixel coordinates and the same letterboxing as the video, so boxes line up at any window size. */
+function DetectionOverlay({
+  video,
+  frames,
+  width,
+  height,
+  maxGap,
+  alertClasses: alertSet,
+}: {
+  video: RefObject<HTMLVideoElement | null>;
+  frames: CheckedFrame[];
+  width: number;
+  height: number;
+  maxGap: number;
+  alertClasses: string[];
+}) {
+  const [index, setIndex] = useState(-1);
+  useEffect(() => {
+    let raf = 0;
+    let last = -2;
+    const tick = () => {
+      const v = video.current;
+      if (v) {
+        const i = frameAt(frames, v.currentTime, maxGap);
+        if (i !== last) {
+          last = i;
+          setIndex(i); // re-renders only when the shown frame changes (about 5 times a second while playing)
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [video, frames, maxGap]);
+  const dets = index >= 0 ? frames[index].detections : [];
+  const font = Math.max(14, Math.round(width / 70));
+  return (
+    <svg
+      className="pointer-events-none absolute inset-0 h-full w-full"
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="xMidYMid meet"
+      aria-hidden
+      data-testid="detection-overlay"
+    >
+      {dets.map((d, i) => {
+        const [x1, y1, x2, y2] = d.box;
+        const color = alertSet.includes(d.label) ? "#e5484d" : "#30a46c";
+        const text = `${d.label} ${d.score.toFixed(2)}`;
+        const labelW = text.length * font * 0.6 + font * 0.6;
+        const labelY = y1 - font * 1.3 >= 0 ? y1 - font * 1.3 : y1; // above the box, or inside it at the top edge
+        return (
+          <g key={`${d.label}-${i}`}>
+            <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill="none" stroke={color} strokeWidth={3} vectorEffect="non-scaling-stroke" />
+            <rect x={x1} y={labelY} width={labelW} height={font * 1.3} fill={color} />
+            <text x={x1 + font * 0.3} y={labelY + font * 1.0} fill="#fff" fontSize={font} fontWeight={600} fontFamily="system-ui, sans-serif">
+              {text}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
   const video = useRef<HTMLVideoElement>(null);
   const [playable, setPlayable] = useState(true);
   const [current, setCurrent] = useState(0);
+  const [showBoxes, setShowBoxes] = useState(true);
   const s = r.summary;
   const alerts = s.alerts ?? [];
+  const detectionsUrl = s.files?.detections ? urls.jobFile(job.id, s.files.detections) : null;
+  const frames = useQuery({
+    queryKey: ["checked-frames", detectionsUrl],
+    enabled: !!detectionsUrl && playable,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const res = await fetch(detectionsUrl!);
+      if (!res.ok) throw new Error(`couldn't load the detections (${res.status})`);
+      return parseFrames(await res.text());
+    },
+  });
+  const fps = s.video?.fps || 25;
+  const checkEvery = s.settings?.check_every_frames ?? Math.max(1, Math.round(fps / (s.settings?.checks_per_second || 5)));
+  const maxGap = (1.5 * checkEvery) / fps;
   const seek = (t: number) => {
     if (video.current) {
       video.current.currentTime = t;
@@ -123,16 +227,36 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
           {(s.alert_classes ?? []).join(", ")}
         </span>
       </div>
+      {playable && (
+        <label className="flex w-fit items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" className="size-4" checked={showBoxes} onChange={(e) => setShowBoxes(e.target.checked)} />
+          Show the model's boxes on the video
+          {frames.isPending && detectionsUrl && <span className="font-normal text-mute">(loading…)</span>}
+          {frames.isError && <span className="font-normal text-bad">({(frames.error as Error).message})</span>}
+        </label>
+      )}
       {playable ? (
-        <video
-          ref={video}
-          src={urls.jobFile(job.id, job.input!.file)}
-          controls
-          className="max-h-[480px] w-full rounded-lg bg-black"
-          onError={() => setPlayable(false)}
-          onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
-          onSeeked={(e) => setCurrent(e.currentTarget.currentTime)}
-        />
+        <div className="relative">
+          <video
+            ref={video}
+            src={urls.jobFile(job.id, job.input!.file)}
+            controls
+            className="block max-h-[480px] w-full rounded-lg bg-black"
+            onError={() => setPlayable(false)}
+            onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
+            onSeeked={(e) => setCurrent(e.currentTarget.currentTime)}
+          />
+          {showBoxes && frames.data && s.video && (
+            <DetectionOverlay
+              video={video}
+              frames={frames.data}
+              width={s.video.width}
+              height={s.video.height}
+              maxGap={maxGap}
+              alertClasses={s.alert_classes ?? []}
+            />
+          )}
+        </div>
       ) : (
         <Notice>This browser can't play the uploaded video format. The time ranges below still apply; download the annotated copy to watch it in VLC.</Notice>
       )}

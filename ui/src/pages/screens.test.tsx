@@ -13,7 +13,7 @@ import { splitPercent } from "./Data";
 import Evaluate from "./Evaluate";
 import RegistryPage from "./RegistryPage";
 import Runs from "./Runs";
-import TryIt, { alertClasses, clock, Timeline } from "./TryIt";
+import TryIt, { alertClasses, clock, frameAt, parseFrames, Timeline } from "./TryIt";
 
 const registry = {
   tasks: [{ id: "detection", name: "Object detection", formats: ["COCO JSON"], metrics: ["mAP50", "Recall"], kind: "vision" }],
@@ -166,6 +166,17 @@ describe("charts", () => {
     strip.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 36, right: 200, bottom: 36, x: 0, y: 0, toJSON: () => ({}) });
     fireEvent.click(strip, { clientX: 150 });
     expect(seek).toHaveBeenCalledWith(75);
+  });
+
+  it("picks the checked frame to draw at a video time", () => {
+    const frames = parseFrames(
+      ['{"frame": 10, "time": 0.4, "detections": []}', "", '{"frame": 0, "time": 0.0, "detections": []}', '{"frame": 5, "time": 0.2, "detections": []}'].join("\n"),
+    );
+    expect(frames.map((f) => f.frame)).toEqual([0, 5, 10]);
+    expect(frameAt(frames, 0.25, 0.3)).toBe(1); // last check at or before t
+    expect(frameAt(frames, 0.4, 0.3)).toBe(2);
+    expect(frameAt(frames, 2.0, 0.3)).toBe(-1); // too long since the last check: no boxes
+    expect(frameAt([], 1, 0.3)).toBe(-1);
   });
 
   it("formats clock times", () => {
