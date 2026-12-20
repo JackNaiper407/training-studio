@@ -30,6 +30,8 @@ from pydantic import BaseModel
 
 from studio.backend.estimates import estimate
 from studio.backend.jobs import JobStore
+from studio.backend.feedback import add_feedback_routes
+from studio.data import hard_negatives
 from studio.backend.media import add_media_routes, job_extras
 from studio.backend.runs import compare, find_runs, read_json, read_log, read_metrics, run_view
 from studio.backend.worker import Worker, log_tail
@@ -308,6 +310,10 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
         for d in backend.registry.datasets:
             item = d.model_dump(by_alias=True, exclude_none=True)
             item["available"] = bool(d.path) and (backend.home / d.path).is_dir()
+            try:  # frames from false alarms, for the Train screen's "add hard negatives" option
+                item["hard_negatives"] = hard_negatives.info(hard_negatives.root_for(backend.home, d.id))
+            except ValueError:
+                item["hard_negatives"] = None
             out.append(item)
         return out
 
@@ -620,6 +626,7 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
         return job_view(job_id)
 
     add_media_routes(app, backend, job_view)
+    add_feedback_routes(app, backend, job_view)
 
     # ------------------------------------------------------------------ the app's screens (last: catch-all)
     add_ui_routes(app, Path(settings.ui_dir) if settings.ui_dir else default_ui_dir())

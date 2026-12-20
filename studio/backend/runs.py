@@ -92,6 +92,7 @@ def run_view(run_id: str, run_dir: Path, store: JobStore, detail: bool = False) 
         "seconds": info.get("seconds"),
         "task": info.get("task") or summary.get("task"),
         "try_media": list(TRY_MEDIA.get(info.get("task") or summary.get("task"), ())),  # what Try it accepts
+        "alert_settings": info.get("alert_settings"),  # video alert settings chosen in the video test, if any
         "model": {k: model.get(k) for k in ("id", "ref", "name", "plugin", "license") if k in model},
         "dataset": {k: dataset.get(k) for k in ("id", "name", "path", "license") if k in dataset},
         "compute": info.get("compute") or summary.get("compute"),

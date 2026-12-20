@@ -66,6 +66,8 @@ export interface Dataset {
   path?: string;
   alert_classes?: string[];
   available?: boolean;
+  /** Frames saved from false alarms (Try it), which a training can add as hard negatives. */
+  hard_negatives?: HardNegatives | null;
 }
 
 export interface Project {
@@ -198,6 +200,7 @@ export interface RunView {
   task: string | null;
   /** What Try it accepts for this run's task ("image", "video"); empty when Try it and Evaluate's mistakes can't run it. */
   try_media?: ("image" | "video")[];
+  alert_settings?: AlertSettings | null;
   model: { id?: string; ref?: string; name?: string; plugin?: string; license?: string } | null;
   dataset: { id?: string; name?: string; path?: string; license?: string } | null;
   compute: string | null;
@@ -339,6 +342,96 @@ export interface ClassifyResult {
   summary: { model?: string; alert_classes?: string[] | null; images: ClassifiedImage[] };
 }
 
+/** Video alert settings: an alert needs `min_hits` of the last `window` checked frames with a box scoring at least
+ *  `threshold`. */
+export interface AlertSettings {
+  threshold: number;
+  min_hits: number;
+  window: number;
+}
+
+export type Verdict = "correct" | "false_alarm";
+
+export interface TimeRange {
+  start: number;
+  end: number;
+}
+
+export interface HardNegatives {
+  path: string;
+  name: string;
+  license: string;
+  lic: LicenseClass;
+  images: number;
+  alerts: number;
+}
+
+/** What has been checked on one video prediction (Try it). Alert keys are their start times, "26.46". */
+export interface Feedback {
+  alerts: Record<string, Verdict>;
+  missed: TimeRange[];
+  dataset: string;
+  unchecked: number;
+  hard_negatives: HardNegatives | null;
+  frames_added: Record<string, number>;
+  test_video: TestVideo | null;
+}
+
+export interface TestVideo {
+  id: string;
+  name: string;
+  video: string;
+  duration: number;
+  reference: TimeRange[];
+}
+
+export interface VideoTestTotal {
+  videos: number;
+  hours: number;
+  alerts: number;
+  false_alarms: number;
+  false_alarms_per_hour: number | null;
+  reference: number;
+  caught: number;
+  missed: number;
+  caught_share: number | null;
+}
+
+export interface VideoTestRow extends VideoTestTotal, AlertSettings {}
+
+export interface VideoTestResult {
+  created: string;
+  alert_classes: string[];
+  saved_threshold: number;
+  current: {
+    settings: AlertSettings;
+    total: VideoTestTotal;
+    videos: {
+      id: string;
+      name: string;
+      duration: number;
+      alerts: number;
+      false_alarms: number;
+      reference: number;
+      caught: number;
+      missed: number;
+      alert_ranges: Segment[];
+      reference_ranges: TimeRange[];
+    }[];
+  };
+  sweep: VideoTestRow[];
+  recommended: (VideoTestRow & { reason: string }) | null;
+}
+
+export interface VideoTestView {
+  result: VideoTestResult | null;
+  tests: number;
+  test_minutes: number;
+  job: Job | null;
+  dataset: string | null;
+  alert_settings: AlertSettings | null;
+}
+
 /** One checked video frame from a prediction's <name>-detections.jsonl (boxes in video pixels: x1, y1, x2, y2). */
 export interface CheckedFrame {
   frame: number;
@@ -374,7 +467,7 @@ export interface Job {
   log?: string[];
   last_line?: string | null;
   input?: { name: string; media: "image" | "video"; size: number; file: string };
-  conf?: number;
+  conf?: number | null;
   result?: PredictResult | { folder: string; meta: Record<string, unknown> } | null;
 }
 

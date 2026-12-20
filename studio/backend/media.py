@@ -219,7 +219,7 @@ def add_media_routes(app: FastAPI, backend, job_view: Callable[[int], dict[str, 
 
     # ------------------------------------------------------------------ Try it screen
     @app.post("/api/runs/{run_id}/predict", status_code=202)
-    def start_predict(run_id: str, file: UploadFile = File(...), conf: float = Form(0.5, ge=0.01, le=1.0),
+    def start_predict(run_id: str, file: UploadFile = File(...), conf: float | None = Form(None, ge=0.01, le=1.0),
                       rate: float = Form(5.0, gt=0, le=60)):
         """Upload an image or a video and run the trained model on it."""
         from studio.inference.media import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
@@ -344,7 +344,7 @@ def job_extras(job) -> dict[str, Any]:
         out["last_line"] = next((line for line in reversed(tail) if line.strip()), None)
         if job.status == "finished":
             out["result"] = predict_result(job)
-    elif job.kind == "analyze":
+    elif job.kind in ("analyze", "videotest"):
         tail = log_tail(job.log_path, 5)
         out["last_line"] = next((line for line in reversed(tail) if line.strip()), None)
     return out

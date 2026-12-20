@@ -233,6 +233,31 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_video_test(args: argparse.Namespace) -> int:
+    from studio.inference.models import ModelNotFound
+    from studio.plugins.frameworks import PluginNotAvailable
+    from studio.runner.video_test import run_video_test
+
+    try:
+        result = run_video_test(Path(args.run), Path(args.tests) if args.tests else None, device=args.device,
+                                progress=not args.no_progress)
+    except (ModelNotFound, PluginNotAvailable, FileNotFoundError, ValueError, NotImplementedError) as e:
+        return _print_problems("Can't run the video test", [str(e)])
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        return 130
+    t, s = result["current"]["total"], result["current"]["settings"]
+    print(f"\nVideo test: {t['videos']} video(s), {t['hours'] * 60:.1f} min")
+    print(f"With score >= {s['threshold']}, {s['min_hits']} of {s['window']} checked frames:")
+    print(f"  false alarms : {t['false_alarms']} ({t['false_alarms_per_hour']} per hour)")
+    print(f"  real moments : {t['caught']} of {t['reference']} caught")
+    rec = result.get("recommended")
+    if rec:
+        print(f"Suggested    : score >= {rec['threshold']}, {rec['min_hits']} of {rec['window']}: {rec['reason']}")
+    print(f"Saved to: {Path(args.run) / 'video_test.json'}")
+    return 0
+
+
 def cmd_export(args: argparse.Namespace) -> int:
     from studio.inference.models import LicenseConfirmationNeeded, ModelNotFound, export_model
     from studio.plugins.frameworks import PluginNotAvailable
@@ -372,11 +397,13 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("model", help="a run folder (runs/...) or an ONNX bundle folder (.../export/onnx)")
     pr.add_argument("--input", "-i", required=True, help="image, folder of images, or video")
     pr.add_argument("--out", "-o", help="output folder (default: <run>/predictions/<input>-<time>)")
-    pr.add_argument("--conf", type=float, default=0.5, help="minimum score for a detection (default 0.5)")
+    pr.add_argument("--conf", type=float, default=None,
+                    help="minimum score for a detection (default: the model's alert settings, else 0.5)")
     pr.add_argument("--rate", type=float, default=5.0, help="video: frames checked per second (default 5)")
-    pr.add_argument("--window", type=int, default=10, help="video: smoothing window, in checked frames (default 10)")
-    pr.add_argument("--min-hits", type=int, default=5,
-                    help="video: an alert needs this many hits within the window (default 5)")
+    pr.add_argument("--window", type=int, default=None,
+                    help="video: smoothing window, in checked frames (default: the model's alert settings, else 10)")
+    pr.add_argument("--min-hits", type=int, default=None,
+                    help="video: an alert needs this many hits within the window (default: the model's alert settings, else 5)")
     pr.add_argument("--alert", help="comma-separated classes that raise an alert (default: from the dataset, "
                                     "else all)")
     pr.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"],
@@ -392,6 +419,13 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--iou", type=float, default=0.5, help="overlap needed to count as found (default 0.5)")
     ev.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"], help="default auto")
     ev.set_defaults(func=cmd_evaluate)
+
+    vt = sub.add_parser("video-test", help="score a detection run on the test videos: false alarms and missed moments")
+    vt.add_argument("run", help="a finished detection run folder (runs/...)")
+    vt.add_argument("--tests", help="test video folder (default: data/video-tests/<the run's dataset id>)")
+    vt.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"])
+    vt.add_argument("--no-progress", action="store_true", help="no progress bars; print a line every 5%% instead")
+    vt.set_defaults(func=cmd_video_test)
 
     ex = sub.add_parser("export", help="export a trained model for deployment")
     ex.add_argument("run", help="the run folder (runs/<name>-<date>-<time>)")

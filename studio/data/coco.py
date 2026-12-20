@@ -127,6 +127,48 @@ def take_subset(split: CocoSplit, subset: int | float | None, seed: int) -> Coco
     return CocoSplit(split.name, split.folder, images, anns, split.categories)
 
 
+def merge_extra(train: CocoSplit, extra_roots: list[str | Path]) -> tuple[CocoSplit, list[str]]:
+    """The train split with the train images of other COCO folders added (`extra_train` in a run config).
+
+    Classes are matched by name to the dataset's own; boxes of other classes are dropped. Images without boxes are
+    kept: they are hard negatives. Returns (merged split, notes for the log). Raises DataError for a broken folder.
+    """
+    if not extra_roots:
+        return train, []
+    by_name = {c["name"]: c["id"] for c in train.categories}
+    images = list(train.images)
+    annotations = {k: list(v) for k, v in train.annotations.items()}
+    next_image = max((img["id"] for img in images), default=0) + 1
+    next_ann = max((a.get("id", 0) for anns in annotations.values() for a in anns), default=0) + 1
+    notes: list[str] = []
+    for root in extra_roots:
+        extra = load_split(root, "train")
+        names = {c["id"]: c["name"] for c in extra.categories}
+        added = boxes = dropped = 0
+        for img in extra.images:
+            path = extra.image_path(img)
+            if not path.is_file():
+                raise DataError([f"{root}: image listed but not found: {img['file_name']}"])
+            new_id = next_image
+            next_image += 1
+            # An absolute path: CocoSplit.image_path joins it onto the main folder, which keeps it as is.
+            images.append({**img, "id": new_id, "file_name": str(path.resolve())})
+            added += 1
+            for a in extra.annotations.get(img["id"], []):
+                cid = by_name.get(names.get(a["category_id"], ""))
+                if cid is None:
+                    dropped += 1
+                    continue
+                annotations.setdefault(new_id, []).append({**a, "id": next_ann, "image_id": new_id, "category_id": cid})
+                next_ann += 1
+                boxes += 1
+        empty = sum(1 for img in extra.images if not extra.annotations.get(img["id"]))
+        notes.append(f"Extra training images from {root}: {added} images ({empty} without boxes = hard negatives), "
+                     f"{boxes} boxes" + (f", {dropped} boxes of classes the dataset doesn't have were left out"
+                                         if dropped else ""))
+    return CocoSplit(train.name, train.folder, images, annotations, train.categories), notes
+
+
 def build_label_map(train: CocoSplit) -> LabelMap:
     used = {a["category_id"] for anns in train.annotations.values() for a in anns}
     cats = sorted((c for c in train.categories if c["id"] in used), key=lambda c: c["id"])

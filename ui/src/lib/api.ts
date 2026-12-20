@@ -1,17 +1,24 @@
 // The only way the UI talks to the backend (CLAUDE.md §3: the UI never does work itself).
 
 import type {
+  AlertSettings,
   AnyAnalysis,
   CompareResult,
   Compute,
   ConfigCheck,
   DatasetCheck,
   ExportInfo,
+  Feedback,
+  HardNegatives,
   Job,
   MetricRow,
   Registry,
   RunView,
   Samples,
+  TestVideo,
+  TimeRange,
+  Verdict,
+  VideoTestView,
 } from "./types";
 
 /** An API error with the backend's message and, for invalid configs, its list of problems. */
@@ -125,16 +132,31 @@ export const api = {
   compare: (ids: string[]) => request<CompareResult>("GET", `/api/compare?${q({ ids: ids.join(",") })}`),
 
   // Try it / Export / jobs
-  predict: (id: string, file: File, conf: number) => {
+  predict: (id: string, file: File, conf?: number) => {
     const body = new FormData();
     body.append("file", file);
-    body.append("conf", String(conf));
+    if (conf !== undefined) body.append("conf", String(conf)); // none: the model's own alert settings
     return request<Job>("POST", `/api/runs/${encodeURIComponent(id)}/predict`, body);
   },
   predictions: (id: string) => request<Job[]>("GET", `/api/runs/${encodeURIComponent(id)}/predictions`),
   job: (id: number) => request<Job>("GET", `/api/jobs/${id}`),
   jobs: (runId: string, kind: string) => request<Job[]>("GET", `/api/jobs?${q({ run_id: runId, kind })}`),
   stopJob: (id: number) => request<Job>("POST", `/api/jobs/${id}/stop`),
+  // Checking video alerts (Try it) and the video test (Evaluate)
+  feedback: (job: number) => request<Feedback>("GET", `/api/jobs/${job}/feedback`),
+  setVerdict: (job: number, start: number, verdict: Verdict | null) =>
+    request<Feedback>("PUT", `/api/jobs/${job}/feedback/alert`, { start, verdict }),
+  setMissed: (job: number, missed: TimeRange[]) => request<Feedback>("PUT", `/api/jobs/${job}/feedback/missed`, { missed }),
+  makeTestVideo: (job: number) => request<TestVideo>("POST", `/api/jobs/${job}/test-video`, {}),
+  videoTests: (dataset: string) => request<TestVideo[]>("GET", `/api/video-tests/${encodeURIComponent(dataset)}`),
+  deleteTestVideo: (dataset: string, id: string) =>
+    request<{ removed: string }>("DELETE", `/api/video-tests/${encodeURIComponent(dataset)}/${encodeURIComponent(id)}`),
+  hardNegatives: (dataset: string) =>
+    request<HardNegatives | { images: 0 }>("GET", `/api/hard-negatives/${encodeURIComponent(dataset)}`),
+  videoTest: (id: string) => request<VideoTestView>("GET", `/api/runs/${encodeURIComponent(id)}/video-test`),
+  startVideoTest: (id: string) => request<Job>("POST", `/api/runs/${encodeURIComponent(id)}/video-test`),
+  setAlertSettings: (id: string, s: AlertSettings) =>
+    request<{ alert_settings: AlertSettings }>("PUT", `/api/runs/${encodeURIComponent(id)}/alert-settings`, s),
   exportInfo: (id: string) => request<ExportInfo>("GET", `/api/runs/${encodeURIComponent(id)}/export`),
   exportRun: (id: string, format: string, acceptLicense: boolean) =>
     request<Job>("POST", `/api/runs/${encodeURIComponent(id)}/export`, { format, accept_license: acceptLicense }),

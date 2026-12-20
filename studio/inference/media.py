@@ -102,9 +102,10 @@ def classify_images(classifier: Classifier, paths: list[Path], out_dir: Path, al
 def predict_video(detector: Detector, path: Path, out_dir: Path, threshold: float = 0.5,
                   checks_per_second: float = 5.0, window: int = 10, min_hits: int = 5,
                   alert: set[str] | None = None, progress: bool = True,
-                  log: Callable[[str], None] = print) -> dict[str, Any]:
+                  log: Callable[[str], None] = print, annotate: bool = True) -> dict[str, Any]:
     """Check about `checks_per_second` frames per second, smooth the hits into segments, and write:
-    <name>-annotated.mp4, <name>-segments.json and <name>-detections.jsonl (every checked frame)."""
+    <name>-annotated.mp4 (unless annotate=False: the video test only needs the numbers), <name>-segments.json and
+    <name>-detections.jsonl (every checked frame)."""
     cv2 = _cv2()
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
@@ -119,10 +120,12 @@ def predict_video(detector: Detector, path: Path, out_dir: Path, threshold: floa
 
     out_dir.mkdir(parents=True, exist_ok=True)
     video_out = out_dir / f"{path.stem}-annotated.mp4"
-    writer = cv2.VideoWriter(str(video_out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
-    if not writer.isOpened():
-        cap.release()
-        raise RuntimeError(f"can't write {video_out} (OpenCV has no mp4 encoder here)")
+    writer = None
+    if annotate:
+        writer = cv2.VideoWriter(str(video_out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+        if not writer.isOpened():
+            cap.release()
+            raise RuntimeError(f"can't write {video_out} (OpenCV has no mp4 encoder here)")
 
     labels = list(detector.labels)
     alert_set = set(labels) if alert is None else set(alert)
@@ -159,16 +162,18 @@ def predict_video(detector: Detector, path: Path, out_dir: Path, threshold: floa
                     banner_classes = sorted({d.label for d in hits})
                 frames_log.write(json.dumps({"frame": idx, "time": round(t, 3),
                                              "detections": [d.to_json() for d in dets]}) + "\n")
-            banner = ("DETECTED: " + ", ".join(banner_classes)) if alerts.active and banner_classes else None
-            draw(frame, dets, alert_set, banner)
-            writer.write(frame)
+            if writer is not None:
+                banner = ("DETECTED: " + ", ".join(banner_classes)) if alerts.active and banner_classes else None
+                draw(frame, dets, alert_set, banner)
+                writer.write(frame)
             idx += 1
             if bar is not None:
                 bar.update(1)
             elif total and (idx % step == 0 or idx == total):
                 log(f"Checked {idx} of {total} frames ({100 * idx // total}%)")
     cap.release()
-    writer.release()
+    if writer is not None:
+        writer.release()
     if bar is not None:
         bar.close()
 
@@ -183,7 +188,7 @@ def predict_video(detector: Detector, path: Path, out_dir: Path, threshold: floa
         "alert_classes": sorted(alert_set),
         "alerts": [s.to_json() for s in alerts.finish(duration)],
         "per_class": {c: [s.to_json() for s in tr.finish(duration)] for c, tr in per_class.items()},
-        "files": {"video": video_out.name, "detections": f"{path.stem}-detections.jsonl"},
+        "files": {"video": video_out.name if annotate else None, "detections": f"{path.stem}-detections.jsonl"},
     }
     (out_dir / f"{path.stem}-segments.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result

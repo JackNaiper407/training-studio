@@ -14,6 +14,8 @@ so it also works for models and data that aren't in the registry.
     preset: balanced             # fast | balanced | accurate
     settings: {batch: 4}         # overrides; everything else comes from the plug-in's defaults
     subset: 300                  # optional: train on 300 random training images (or a fraction, 0.25)
+    extra_train:                 # optional: more training images from other COCO folders (e.g. hard negatives)
+      - {path: data/hard-negatives/smoking, license: "Frames from your own videos", lic: grey}
     tracking: auto               # auto | mlflow | none (a metrics.jsonl file is always written)
 
 Relative paths (data_path, output_dir) are relative to the folder `studio` is run from.
@@ -73,6 +75,16 @@ class DatasetRef(_Base):
     license_class: LicenseClass = Field(default="grey", alias="lic")
 
 
+class ExtraData(_Base):
+    """More training images: another COCO JSON folder whose train split is added to the dataset's (detection only).
+    Its classes are matched by name; images without boxes teach the model what is *not* a detection
+    (hard negatives, e.g. frames from false alarms). Validation and test stay the dataset's own."""
+    path: str = Field(min_length=1)
+    name: str | None = None
+    license: str = "Unknown"
+    license_class: LicenseClass = Field(default="grey", alias="lic")
+
+
 class BakeOff(_Base):
     """Also train these models briefly on a slice of the data, for a quick comparison."""
 
@@ -95,6 +107,7 @@ class RunConfig(_Base):
     # Train on part of the training images: a count (300) or a fraction (0.25). Validation and test
     # stay whole, so scores stay comparable with full runs. The same seed picks the same images.
     subset: PositiveInt | Annotated[float, Field(gt=0, lt=1)] | None = None
+    extra_train: list[ExtraData] = Field(default_factory=list)
     bake_off: BakeOff | None = None
     seed: int = 42
     output_dir: str = "runs"
@@ -163,6 +176,7 @@ class ResolvedRun:
     license_class: str
     bake_off: list[ResolvedModel] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    extra_train: list[ExtraData] = field(default_factory=list)
 
     @property
     def needs_export_confirmation(self) -> bool:
@@ -207,21 +221,30 @@ def resolve_run(cfg: RunConfig, reg: Registry) -> ResolvedRun:
         if resolved is not None:
             bake.append(resolved)
 
+    if cfg.extra_train:
+        if dataset is not None and dataset.format != "COCO JSON":
+            p.append(f"extra_train: only works with COCO JSON detection datasets for now, not '{dataset.format}'")
+        if compute is not None and compute.adapter != "local":
+            p.append(f"extra_train: only works on This machine for now (the extra folders aren't sent to "
+                     f"'{compute.name}')")
+
     if p:
         raise ConfigError(p)
     assert model and plugin and dataset and compute  # guaranteed when there are no problems
 
-    lic = worst(model.license_class, dataset.license_class)
+    lic = worst(model.license_class, dataset.license_class, *(x.license_class for x in cfg.extra_train))
     if lic != "green":
         reasons = [
             f"the model is {model.license}" if model.license_class != "green" else "",
             f"the dataset is {dataset.license}" if dataset.license_class != "green" else "",
+            *(f"the extra training images ({x.name or x.path}) are {x.license}" for x in cfg.extra_train
+              if x.license_class != "green"),
         ]
         warnings.append(
             f'This run will be marked "{DESCRIPTION[lic]}" because {" and ".join(r for r in reasons if r)}. '
             "You can still train it; exports will ask for confirmation."
         )
-    return ResolvedRun(cfg, task, plugin, model, dataset, compute, settings, lic, bake, warnings)
+    return ResolvedRun(cfg, task, plugin, model, dataset, compute, settings, lic, bake, warnings, list(cfg.extra_train))
 
 
 def _resolve_model(

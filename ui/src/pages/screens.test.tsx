@@ -10,10 +10,10 @@ import { ProjectContext } from "@/lib/queries";
 import type { CompareResult } from "@/lib/types";
 import { compareRows } from "./Compare";
 import { splitPercent } from "./Data";
-import Evaluate from "./Evaluate";
+import Evaluate, { VideoTest } from "./Evaluate";
 import RegistryPage from "./RegistryPage";
 import Runs from "./Runs";
-import TryIt, { alertClasses, clock, frameAt, parseFrames, Timeline } from "./TryIt";
+import TryIt, { alertClasses, clock, frameAt, parseClock, parseFrames, Timeline } from "./TryIt";
 
 const registry = {
   tasks: [{ id: "detection", name: "Object detection", formats: ["COCO JSON"], metrics: ["mAP50", "Recall"], kind: "vision" }],
@@ -69,16 +69,37 @@ function reply(data: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } }));
 }
 
+const vtRow = (threshold: number, min_hits: number, fa: number, caught: number) => ({
+  threshold, min_hits, window: 10, videos: 1, hours: 0.25, alerts: fa + caught, false_alarms: fa,
+  false_alarms_per_hour: fa * 4, reference: 2, caught, missed: 2 - caught, caught_share: caught / 2,
+});
+const videoTestView = {
+  tests: 1, test_minutes: 15, job: null, dataset: "smoking", alert_settings: null,
+  result: {
+    created: "2026-12-20T10:00:00", alert_classes: ["cigarette", "smoking"], saved_threshold: 0.3,
+    current: {
+      settings: { threshold: 0.5, min_hits: 5, window: 10 },
+      total: vtRow(0.5, 5, 6, 2),
+      videos: [{ id: "robbery", name: "A Simple Robbery", duration: 900, alerts: 8, false_alarms: 6, reference: 2, caught: 2, missed: 0,
+                 alert_ranges: [], reference_ranges: [] }],
+    },
+    sweep: [vtRow(0.5, 5, 6, 2), vtRow(0.7, 7, 1, 2), vtRow(0.9, 9, 0, 0)],
+    recommended: { ...vtRow(0.7, 7, 1, 2), reason: "5 fewer false alarms and still catches 2 of 2 real moments (now: 2)" },
+  },
+};
+
 beforeEach(() => {
   posted.length = 0;
   hasAnalysis = true;
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     const body = init?.body instanceof FormData ? init.body : init?.body ? JSON.parse(String(init.body)) : undefined;
-    if (init?.method === "POST") posted.push({ url, body });
+    if (init?.method === "POST" || init?.method === "PUT") posted.push({ url, body });
     if (url === "/api/registry") return reply(registry);
     if (url === "/api/runs") return reply([run, crun]);
     if (url === "/api/runs/import") return reply({ ...run, id: "imported-1" }, 201);
     if (url === "/api/runs/r1") return reply(run);
+    if (url === "/api/runs/r1/video-test") return reply(videoTestView);
+    if (url === "/api/runs/r1/alert-settings") return reply({ alert_settings: body });
     if (url === "/api/runs/c1") return reply(crun);
     if (url === "/api/runs/c1/analysis") return reply(classAnalysis);
     if (url === "/api/runs/c1/predictions") return reply([classJob]);
@@ -211,6 +232,25 @@ describe("Plug-in registry", () => {
     fireEvent.click(screen.getByRole("button", { name: "Validate and add" }));
     expect(await screen.findByText("model 'm': unknown task 'nope'")).toBeInTheDocument();
     expect(posted[0]).toEqual({ url: "/api/registry/model", body: expect.objectContaining({ id: "m", task: "nope" }) });
+  });
+});
+
+describe("Video test", () => {
+  it("shows false alarms per hour and applies the suggested alert settings", async () => {
+    wrap(<VideoTest run={run as never} />);
+    const stat = (label: string) => screen.getAllByText(label)[0].parentElement!; // the stat comes before the table
+    await screen.findByText("False alarms per hour");
+    expect(within(stat("False alarms per hour")).getByText("24")).toBeInTheDocument(); // 6 false alarms in 15 min
+    expect(within(stat("Real moments caught")).getByText("2 of 2")).toBeInTheDocument();
+    expect(screen.getByText(/5 fewer false alarms/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use for this model" }));
+    await waitFor(() => expect(posted.at(-1)?.url).toBe("/api/runs/r1/alert-settings"));
+    expect(posted.at(-1)?.body).toMatchObject({ threshold: 0.7, min_hits: 7, window: 10 });
+  });
+
+  it("reads typed times", () => {
+    expect([parseClock("1:23"), parseClock("1:23.5"), parseClock("1:02:03"), parseClock("83")]).toEqual([83, 83.5, 3723, 83]);
+    expect([parseClock("1:75"), parseClock("abc"), parseClock("")]).toEqual([null, null, null]);
   });
 });
 

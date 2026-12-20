@@ -2,16 +2,16 @@
 // Scores always come from the held-out test split (CLAUDE.md §5).
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { FlaskConical, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { RunPicker, useSelectedRun } from "@/components/RunPicker";
 import { BoxImage, ConfusionMatrix, HBars, OutcomeLegend } from "@/components/viz";
-import { Button, Card, inputClass, Label, Notice, PageHead, Spinner, Stat } from "@/components/ui";
+import { Badge, Button, Card, cn, inputClass, Label, Notice, PageHead, Spinner, Stat } from "@/components/ui";
 import { api, ApiError, urls } from "@/lib/api";
 import { ACTIVE, score, when } from "@/lib/format";
 import { useRegistry } from "@/lib/queries";
-import type { Analysis, AnalysisImage, ClassAnalysis, ClassAnalysisImage, RunView } from "@/lib/types";
+import type { AlertSettings, Analysis, AnalysisImage, ClassAnalysis, ClassAnalysisImage, RunView, VideoTestRow } from "@/lib/types";
 
 const FILTERS = {
   mistakes: { label: "All mistakes", test: (i: AnalysisImage) => i.mistakes > 0 },
@@ -256,6 +256,191 @@ function Analysis({ run }: { run: RunView }) {
   );
 }
 
+const sameSettings = (a: AlertSettings | null | undefined, b: AlertSettings | null | undefined) =>
+  Boolean(a && b && a.threshold === b.threshold && a.min_hits === b.min_hits && a.window === b.window);
+
+function minutes(seconds: number) {
+  return seconds >= 90 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds)} s`;
+}
+
+/** The video test: false alarms per hour and real moments caught on the test videos, and which alert settings
+ *  would do better (re-scored from the frames already checked, so trying settings is instant). */
+export function VideoTest({ run }: { run: RunView }) {
+  const qc = useQueryClient();
+  const view = useQuery({
+    queryKey: ["video-test", run.id],
+    queryFn: () => api.videoTest(run.id),
+    refetchInterval: (q) => (q.state.data?.job && ACTIVE.has(q.state.data.job.status) ? 2_000 : false),
+  });
+  const start = useMutation({
+    mutationFn: () => api.startVideoTest(run.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["video-test", run.id] }),
+  });
+  const apply = useMutation({
+    mutationFn: (s: AlertSettings) => api.setAlertSettings(run.id, s),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["video-test", run.id] });
+      qc.invalidateQueries({ queryKey: ["run", run.id] });
+      qc.invalidateQueries({ queryKey: ["runs"] });
+    },
+  });
+  const v = view.data;
+  const job = v?.job;
+  const busy = Boolean(job && ACTIVE.has(job.status));
+  const res = v?.result;
+  const cur = res?.current;
+  const rec = res?.recommended;
+  const rows = useMemo(
+    () => [...(res?.sweep ?? [])].sort((a, b) => a.threshold - b.threshold || a.min_hits - b.min_hits),
+    [res?.sweep],
+  );
+
+  if (run.task !== "detection") return null;
+  const runButton = (
+    <Button variant={res ? "default" : "primary"} busy={start.isPending} disabled={busy || !v?.tests} onClick={() => start.mutate()}>
+      <FlaskConical className="size-4" aria-hidden /> {res ? "Run it again" : "Run the video test"}
+    </Button>
+  );
+  return (
+    <Card
+      title="Video test"
+      action={v?.tests ? <span className="text-sm text-mute">{v.tests} test video{v.tests > 1 ? "s" : ""} · {v.test_minutes} min</span> : undefined}
+    >
+      <div className="grid gap-4">
+        <p className="text-[15px]">
+          Real footage, scored the way alerts are used: how many <b>false alarms per hour</b>, and how many of the real moments it{" "}
+          <b>caught</b>. Image scores can look good while video still raises false alarms.
+        </p>
+        {view.isError && <Notice tone="bad">{(view.error as Error).message}</Notice>}
+        {v && !v.tests && (
+          <Notice>
+            No test videos yet. On <Link to="/try" className="font-semibold underline">Try it</Link>, run this model on a video, mark every alert
+            correct or false alarm (and add any moments it missed), then press <b>Use as a test video</b>.
+          </Notice>
+        )}
+        {busy && (
+          <div className="grid gap-2">
+            <Spinner label={job?.status === "queued" ? "Waiting for this machine" : "Checking the test videos"} />
+            {job?.last_line && <p className="font-mono text-[13px] text-mute">{job.last_line}</p>}
+          </div>
+        )}
+        {job?.status === "failed" && <Notice tone="bad">The last video test failed: {job.error}</Notice>}
+        {(start.error || apply.error) && <Notice tone="bad">{((start.error || apply.error) as Error).message}</Notice>}
+        {cur && !busy && (
+          <>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-3">
+              <Stat value={cur.total.false_alarms_per_hour ?? "–"} label="False alarms per hour" />
+              <Stat value={cur.total.false_alarms} label={`False alarms in ${minutes(cur.total.hours * 3600)}`} />
+              <Stat value={cur.total.reference ? `${cur.total.caught} of ${cur.total.reference}` : "–"} label="Real moments caught" />
+            </div>
+            <p className="text-sm text-mute">
+              With the alert settings: score ≥ {cur.settings.threshold}, {cur.settings.min_hits} of {cur.settings.window} checked frames
+              {sameSettings(cur.settings, v?.alert_settings) ? " (chosen for this model)" : " (the defaults)"} · tested {when(res!.created)}
+            </p>
+            {cur.total.reference === 0 && (
+              <Notice tone="warn">
+                The test videos have no real moments, so this can only count false alarms. Add a video where smoking really happens to see what
+                stricter settings would miss.
+              </Notice>
+            )}
+            <table className="w-full max-w-3xl text-left text-[15px]">
+              <thead className="text-sm text-mute">
+                <tr>
+                  <th className="py-1.5 pr-4 font-semibold">Test video</th>
+                  <th className="py-1.5 pr-4 font-semibold">Length</th>
+                  <th className="py-1.5 pr-4 font-semibold">Alerts</th>
+                  <th className="py-1.5 pr-4 font-semibold">False alarms</th>
+                  <th className="py-1.5 font-semibold">Real moments caught</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cur.videos.map((row) => (
+                  <tr key={row.id} className="border-t border-line">
+                    <td className="py-1.5 pr-4 font-semibold">{row.name}</td>
+                    <td className="py-1.5 pr-4 tabular-nums">{minutes(row.duration)}</td>
+                    <td className="py-1.5 pr-4 tabular-nums">{row.alerts}</td>
+                    <td className="py-1.5 pr-4 tabular-nums">{row.false_alarms}</td>
+                    <td className="py-1.5 tabular-nums">{row.reference ? `${row.caught} of ${row.reference}` : "–"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div className="grid gap-2">
+              <h3 className="font-semibold">Other alert settings</h3>
+              {rec ? (
+                <Notice>
+                  <span>
+                    Suggested: <b>score ≥ {rec.threshold}, {rec.min_hits} of {rec.window}</b>: {rec.reason}.{" "}
+                    <Button size="sm" variant="primary" busy={apply.isPending} onClick={() => apply.mutate(rec)}>
+                      Use for this model
+                    </Button>
+                  </span>
+                </Notice>
+              ) : (
+                <p className="text-sm text-mute">
+                  {cur.total.reference
+                    ? "No setting has fewer false alarms without missing a real moment the current settings catch."
+                    : "A suggestion needs at least one real moment in the test videos."}
+                </p>
+              )}
+              <details>
+                <summary className="cursor-pointer text-sm font-semibold">All settings tried ({rows.length})</summary>
+                <table className="mt-2 w-full max-w-2xl text-left text-[15px]">
+                  <thead className="text-sm text-mute">
+                    <tr>
+                      <th className="py-1 pr-4 font-semibold">Min score</th>
+                      <th className="py-1 pr-4 font-semibold">Hits needed</th>
+                      <th className="py-1 pr-4 font-semibold">False alarms / h</th>
+                      <th className="py-1 pr-4 font-semibold">Caught</th>
+                      <th className="py-1 font-semibold" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row: VideoTestRow) => {
+                      const isCur = sameSettings(row, cur.settings);
+                      const isRec = sameSettings(row, rec);
+                      return (
+                        <tr key={`${row.threshold}-${row.min_hits}`} className={cn("border-t border-line", isRec && "bg-ok-bg")}>
+                          <td className="py-1 pr-4 tabular-nums">{row.threshold}</td>
+                          <td className="py-1 pr-4 tabular-nums">
+                            {row.min_hits} of {row.window}
+                          </td>
+                          <td className="py-1 pr-4 tabular-nums">{row.false_alarms_per_hour ?? "–"}</td>
+                          <td className="py-1 pr-4 tabular-nums">{row.reference ? `${row.caught} of ${row.reference}` : "–"}</td>
+                          <td className="py-1">
+                            {isCur ? (
+                              <Badge tone="info">now</Badge>
+                            ) : (
+                              <button
+                                type="button"
+                                className="text-sm font-semibold underline disabled:opacity-50"
+                                disabled={apply.isPending}
+                                onClick={() => apply.mutate(row)}
+                              >
+                                Use
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </details>
+              <p className="text-sm text-mute">
+                The chosen settings are used by Try it and <code>studio predict</code> for this model.
+              </p>
+            </div>
+          </>
+        )}
+        {v?.tests ? <div>{runButton}</div> : null}
+        {res && !busy && <p className="text-sm text-mute">Run it again after adding test videos; frames already checked are reused.</p>}
+      </div>
+    </Card>
+  );
+}
+
 export default function Evaluate() {
   const [selected] = useSelectedRun();
   const reg = useRegistry();
@@ -297,6 +482,7 @@ export default function Evaluate() {
           </Card>
           <PerClass run={r} />
           <Analysis key={r.id} run={r} />
+          <VideoTest key={`vt-${r.id}`} run={r} />
         </div>
       )}
     </>

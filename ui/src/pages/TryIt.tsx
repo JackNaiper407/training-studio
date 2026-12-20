@@ -2,14 +2,14 @@
 // videos with a timeline of the moments the alert classes were seen. Classification: the model's best answers.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Square, Upload } from "lucide-react";
+import { Check, Download, FlaskConical, Plus, Square, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { RunPicker, useSelectedRun } from "@/components/RunPicker";
 import { HBars } from "@/components/viz";
 import { Badge, Button, Card, cn, inputClass, Label, Notice, PageHead, Spinner, StatusBadge } from "@/components/ui";
 import { api, ApiError, urls } from "@/lib/api";
 import { ACTIVE, score, when } from "@/lib/format";
-import type { CheckedFrame, ClassifyResult, DetectResult, Job, PredictResult, Segment } from "@/lib/types";
+import type { CheckedFrame, ClassifyResult, DetectResult, Feedback, Job, PredictResult, Segment, TimeRange, Verdict } from "@/lib/types";
 
 function size(bytes: number) {
   return bytes > 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`;
@@ -190,6 +190,113 @@ function DetectionOverlay({
   );
 }
 
+/** "1:23", "1:23.5", "1:02:03", "83" or "83.5" -> seconds; null when it isn't a time. */
+export function parseClock(text: string): number | null {
+  const t = text.trim();
+  if (!/^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(t)) return null;
+  const parts = t.split(":").map(Number);
+  if (parts.slice(1).some((p) => p >= 60)) return null;
+  return parts.reduce((acc, p) => acc * 60 + p, 0);
+}
+
+const alertKey = (start: number) => start.toFixed(2);
+
+function VerdictButtons({ value, busy, onChange }: { value?: Verdict; busy: boolean; onChange: (v: Verdict | null) => void }) {
+  const btn = "inline-flex min-h-8 items-center gap-1 rounded-md border px-2 text-[13px] font-semibold disabled:opacity-50";
+  return (
+    <span className="flex gap-1" role="group" aria-label="Your check">
+      <button
+        type="button"
+        disabled={busy}
+        aria-pressed={value === "correct"}
+        className={cn(btn, value === "correct" ? "border-ok bg-ok-bg text-ok" : "border-line bg-panel hover:border-mute")}
+        onClick={() => onChange(value === "correct" ? null : "correct")}
+      >
+        <Check className="size-3.5" aria-hidden /> Correct
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        aria-pressed={value === "false_alarm"}
+        className={cn(btn, value === "false_alarm" ? "border-bad bg-bad-bg text-bad" : "border-line bg-panel hover:border-mute")}
+        onClick={() => onChange(value === "false_alarm" ? null : "false_alarm")}
+      >
+        <X className="size-3.5" aria-hidden /> False alarm
+      </button>
+    </span>
+  );
+}
+
+/** Moments the model should have alerted on but didn't. Times can be typed or taken from the player. */
+function MissedMoments({ fb, current, busy, onSave }: { fb: Feedback; current: number; busy: boolean; onSave: (m: TimeRange[]) => void }) {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const a = parseClock(from);
+  const b = parseClock(to);
+  const bad = (from && a === null) || (to && b === null) || (a !== null && b !== null && b <= a);
+  return (
+    <div className="grid gap-2">
+      <h3 className="font-semibold">Moments it missed</h3>
+      <p className="text-sm text-mute">Smoking the model didn't alert on. Add them so a test video knows about them.</p>
+      {fb.missed.length > 0 && (
+        <ul className="grid gap-1 text-[15px]">
+          {fb.missed.map((m) => (
+            <li key={m.start} className="flex items-center gap-3">
+              <span className="tabular-nums">
+                {clock(m.start)} – {clock(m.end)}
+              </span>
+              <button
+                type="button"
+                className="text-sm font-semibold underline disabled:opacity-50"
+                disabled={busy}
+                onClick={() => onSave(fb.missed.filter((x) => x !== m))}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        {(
+          [
+            ["From", from, setFrom],
+            ["To", to, setTo],
+          ] as const
+        ).map(([label, value, set]) => (
+          <div key={label}>
+            <Label htmlFor={`missed-${label}`}>{label}</Label>
+            <div className="flex gap-1">
+              <input
+                id={`missed-${label}`}
+                className={cn(inputClass, "w-24 tabular-nums")}
+                placeholder="m:ss"
+                value={value}
+                onChange={(e) => set(e.target.value)}
+              />
+              <Button size="sm" onClick={() => set(clock(current))} title="Use the player's current time">
+                Now
+              </Button>
+            </div>
+          </div>
+        ))}
+        <Button
+          size="sm"
+          disabled={busy || a === null || b === null || Boolean(bad)}
+          onClick={() => {
+            onSave([...fb.missed, { start: a!, end: b! }]);
+            setFrom("");
+            setTo("");
+          }}
+        >
+          <Plus className="size-4" aria-hidden /> Add
+        </Button>
+      </div>
+      {bad && <p className="text-sm text-bad">Times look like 1:23 or 1:23.5, and "To" must be after "From".</p>}
+    </div>
+  );
+}
+
 function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
   const video = useRef<HTMLVideoElement>(null);
   const [playable, setPlayable] = useState(true);
@@ -208,6 +315,25 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
       return parseFrames(await res.text());
     },
   });
+  const qc = useQueryClient();
+  const feedback = useQuery({ queryKey: ["feedback", job.id], queryFn: () => api.feedback(job.id), retry: false });
+  const fb = feedback.data;
+  const saveFb = (p: Promise<Feedback>) =>
+    p.then((data) => {
+      qc.setQueryData(["feedback", job.id], data);
+      qc.invalidateQueries({ queryKey: ["datasets"] }); // the Train screen's hard-negative count
+      return data;
+    });
+  const verdict = useMutation({
+    mutationFn: ({ start, v }: { start: number; v: Verdict | null }) => saveFb(api.setVerdict(job.id, start, v)),
+  });
+  const missed = useMutation({ mutationFn: (m: TimeRange[]) => saveFb(api.setMissed(job.id, m)) });
+  const makeTest = useMutation({
+    mutationFn: () => api.makeTestVideo(job.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["feedback", job.id] }),
+  });
+  const fbBusy = verdict.isPending || missed.isPending;
+  const falseCount = fb ? Object.values(fb.alerts).filter((v) => v === "false_alarm").length : 0;
   const fps = s.video?.fps || 25;
   const checkEvery = s.settings?.check_every_frames ?? Math.max(1, Math.round(fps / (s.settings?.checks_per_second || 5)));
   const maxGap = (1.5 * checkEvery) / fps;
@@ -262,22 +388,28 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
       )}
       {s.video && <Timeline duration={s.video.duration} segments={alerts} onSeek={playable ? seek : undefined} current={playable ? current : undefined} />}
       {alerts.length > 0 && (
-        <table className="w-full max-w-3xl text-left text-[15px]">
+        <table className="w-full max-w-5xl text-left text-[15px]">
           <thead className="text-sm text-mute">
             <tr>
               <th className="py-1.5 pr-4 font-semibold">From</th>
               <th className="py-1.5 pr-4 font-semibold">To</th>
               <th className="py-1.5 pr-4 font-semibold">Length</th>
               <th className="py-1.5 pr-4 font-semibold">Detected</th>
-              <th className="py-1.5 font-semibold">Peak score</th>
+              <th className="py-1.5 pr-4 font-semibold">Peak score</th>
+              {fb && <th className="py-1.5 font-semibold">Your check</th>}
             </tr>
           </thead>
           <tbody>
             {alerts.map((a) => {
               const active = playable && current >= a.start && current < a.end;
               const classes = alertClasses(a, s.per_class, s.alert_classes ?? undefined);
+              const v = fb?.alerts[alertKey(a.start)];
               return (
-              <tr key={a.start} className={cn("border-t border-line", active && "bg-bad/10")} aria-current={active ? "true" : undefined}>
+              <tr
+                key={a.start}
+                className={cn("border-t border-line", active && "bg-bad/10", v === "false_alarm" && "text-mute")}
+                aria-current={active ? "true" : undefined}
+              >
                 <td className="py-1.5 pr-4">
                   {playable ? (
                     <button type="button" className="font-semibold underline" onClick={() => seek(a.start)}>
@@ -303,12 +435,71 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
                     <span className="text-mute">—</span>
                   )}
                 </td>
-                <td className="py-1.5 tabular-nums">{a.peak_score.toFixed(2)}</td>
+                <td className="py-1.5 pr-4 tabular-nums">{a.peak_score.toFixed(2)}</td>
+                {fb && (
+                  <td className="py-1.5">
+                    <VerdictButtons
+                      value={v}
+                      busy={fbBusy}
+                      onChange={(nv) => verdict.mutate({ start: a.start, v: nv })}
+                    />
+                  </td>
+                )}
               </tr>
               );
             })}
           </tbody>
         </table>
+      )}
+      {feedback.isError && (
+        <Notice>
+          Alerts can't be checked here: {(feedback.error as Error).message}
+        </Notice>
+      )}
+      {fb && (
+        <Card title="Teach the model from this video" className="bg-bg">
+          <div className="grid gap-4">
+            <p className="text-[15px]">
+              Mark each alert above. <b>False alarm</b> saves a few of its frames as <i>hard negatives</i>: training images of what is
+              not smoking. Add them to the next training on the Train screen.
+            </p>
+            {(verdict.error || missed.error || makeTest.error) && (
+              <Notice tone="bad">{((verdict.error || missed.error || makeTest.error) as Error).message}</Notice>
+            )}
+            <div className="flex flex-wrap gap-2 text-sm">
+              <Badge tone={fb.unchecked ? "warn" : "ok"}>
+                {alerts.length - fb.unchecked} of {alerts.length} alerts checked
+              </Badge>
+              {falseCount > 0 && <Badge tone="bad">{falseCount} false alarm{falseCount > 1 ? "s" : ""}</Badge>}
+              <Badge tone="info">
+                Hard negatives for {fb.dataset}: {fb.hard_negatives?.images ?? 0} frames
+              </Badge>
+            </div>
+            <MissedMoments fb={fb} current={current} busy={fbBusy} onSave={(m) => missed.mutate(m)} />
+            <div className="grid gap-2 border-t border-line pt-3">
+              <h3 className="flex items-center gap-2 font-semibold">
+                <FlaskConical className="size-4" aria-hidden /> Video test
+              </h3>
+              {fb.test_video ? (
+                <p className="text-[15px]">
+                  This video is a test video (<b>{fb.test_video.name}</b>) with {fb.test_video.reference.length} real moment
+                  {fb.test_video.reference.length === 1 ? "" : "s"}. Changed a check? Update it. Run the test on the Evaluate screen.
+                </p>
+              ) : (
+                <p className="text-[15px]">
+                  Once every alert is checked, keep this video as a test: smoking happens only in the alerts marked correct and the moments it
+                  missed. Every model can then be scored on it (false alarms per hour, moments caught).
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <Button disabled={fb.unchecked > 0} busy={makeTest.isPending} onClick={() => makeTest.mutate()}>
+                  <FlaskConical className="size-4" aria-hidden /> {fb.test_video ? "Update the test video" : "Use as a test video"}
+                </Button>
+                {fb.unchecked > 0 && <span className="text-sm text-mute">Check every alert first ({fb.unchecked} left).</span>}
+              </div>
+            </div>
+          </div>
+        </Card>
       )}
       {s.per_class && (
         <details>
@@ -401,7 +592,7 @@ function Result({ job }: { job: Job }) {
         <span className="flex items-center gap-2">
           <span className="text-sm text-mute">
             {when(job.created)}
-            {r?.what !== "classes" && ` · score ≥ ${job.conf}`}
+            {r?.what !== "classes" && (job.conf != null ? ` · score ≥ ${job.conf}` : " · the model's alert settings")}
           </span>
           <StatusBadge status={job.status} />
         </span>
@@ -430,7 +621,9 @@ export default function TryIt() {
   const qc = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [conf, setConf] = useState(0.5);
+  const modelConf = run?.alert_settings?.threshold ?? 0.5;
+  const [conf, setConf] = useState(modelConf);
+  useEffect(() => setConf(modelConf), [run?.id, modelConf]);
   const [drag, setDrag] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const preds = useQuery({
@@ -440,7 +633,8 @@ export default function TryIt() {
     refetchInterval: (q) => (q.state.data?.some((j) => ACTIVE.has(j.status)) ? 1_500 : false),
   });
   const go = useMutation({
-    mutationFn: () => api.predict(run!.id, file!, conf),
+    // The model's own alert settings unless the slider was moved (they also set how many hits an alert needs).
+    mutationFn: () => api.predict(run!.id, file!, conf === modelConf ? undefined : conf),
     onSuccess: (job) => {
       setFile(null);
       setOpen(job.id);

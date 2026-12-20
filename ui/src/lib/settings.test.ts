@@ -69,6 +69,18 @@ describe("settings form", () => {
     });
   });
 
+  it("adds the hard negatives as extra training images when ticked", () => {
+    const form: TrainForm = {
+      name: "", project: null, task: "detection", dataset: "smoking", model: "rtdetr18", compute: "local", preset: "fast",
+      values: {}, subset: "",
+      extraTrain: [{ path: "data/hard-negatives/smoking", license: "Own frames", lic: "grey" }],
+    };
+    expect(buildConfig(form, settingsFor(plugin, "detection")).extra_train).toEqual([
+      { path: "data/hard-negatives/smoking", license: "Own frames", lic: "grey" },
+    ]);
+    expect(buildConfig({ ...form, extraTrain: [] }, settingsFor(plugin, "detection"))).not.toHaveProperty("extra_train");
+  });
+
   it("copies an earlier run for Duplicate", () => {
     const run = { name: "quick", task: "detection", model: { id: "rtdetr18" }, dataset: { id: "smoking" }, compute: "local", preset: "fast", settings: { epochs: 10 }, subset: 300 } as unknown as RunView;
     expect(formFromRun(run, "p1")).toMatchObject({ name: "quick-copy", model: "rtdetr18", dataset: "smoking", preset: "fast", values: { epochs: 10 }, subset: "300" });

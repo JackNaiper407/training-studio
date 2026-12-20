@@ -21,7 +21,7 @@ from studio.runner.resume import run_is_busy
 STOPPED_CODES = (3, 130)
 TRAINING = ("train", "resume")
 # Short jobs run next to a training instead of waiting hours behind it: one of these at a time per compute.
-LIGHT = ("export", "predict", "analyze")
+LIGHT = ("export", "predict", "analyze", "videotest")
 
 
 def log_tail(path: Path | None, lines: int = 200) -> list[str]:
@@ -182,8 +182,11 @@ class Worker:
             return cmd + (["--accept-license"] if row.args.get("accept_license") else [])
         if row.kind == "predict":
             a = row.args
-            return ["predict", str(row.run_dir), "--input", a["input"], "--out", a["out"], "--conf", str(a["conf"]),
+            conf = ["--conf", str(a["conf"])] if a.get("conf") is not None else []  # None: the model's alert settings
+            return ["predict", str(row.run_dir), "--input", a["input"], "--out", a["out"], *conf,
                     "--rate", str(a.get("rate", 5.0)), "--no-progress"]
+        if row.kind == "videotest":
+            return ["video-test", str(row.run_dir), "--tests", row.args["tests"], "--no-progress"]
         if row.kind == "analyze":
             return ["evaluate", str(row.run_dir), "--split", row.args.get("split", "test"),
                     "--conf", str(row.args.get("conf", 0.5))]

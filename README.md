@@ -287,6 +287,30 @@ continues from the last checkpoint. At the end it downloads `<run>.zip`; bring i
 uv run studio import-run my-run.zip    # into runs/, pointed at this machine's copy of the dataset
 ```
 
+### 5. Fewer false alarms: check alerts, train on them, measure on video
+
+Scores on test images don't show false alarms on real footage. The app has a loop for that:
+
+1. **Try it:** run the model on a real video, then mark each alert **Correct** or **False alarm**.
+   A false alarm saves up to 12 of its frames as *hard negatives* (pictures of what is **not** a
+   detection) in `data/hard-negatives/<dataset>/`. Add moments it missed under *Moments it missed*.
+2. **Use as a test video** (once every alert is checked): the video, with its real moments, goes to
+   `data/video-tests/<dataset>/`.
+3. **Evaluate → Video test:** false alarms per hour and real moments caught, per video, and other
+   alert settings (minimum score, hits needed) tried on the same frames. **Use for this model** keeps
+   the suggested settings; Try it and `studio predict` then use them.
+4. **Train:** tick *Add N frames from your false alarms*, train again, and run the video test on the
+   new run to see whether it helped. In a config file this is:
+
+   ```yaml
+   extra_train:
+     - {path: data/hard-negatives/smoking, license: "Frames from your own videos", lic: grey}
+   ```
+
+From a terminal: `uv run studio video-test runs/<run>`. Hard negatives come from your own videos,
+so they are marked grey (license unknown) until you change `lic` in their `studio-dataset.json`;
+a model trained with them asks for confirmation before export.
+
 ## The app
 
 The app's screens run in your browser and talk to the backend on this machine.
@@ -420,6 +444,9 @@ What it offers:
 | `GET /api/runs/{id}/metrics`, `/logs`, `/eval` | loss history, log, scores |
 | `GET /api/compare?ids=a,b` | runs side by side, with the settings that differ |
 | `POST /api/runs/{id}/export` | export a finished run (asks for license confirmation when needed) |
+| `GET /api/jobs/{id}/feedback`, `PUT .../feedback/alert`, `PUT .../feedback/missed` | check a video prediction's alerts (false alarms become hard negatives) |
+| `POST /api/jobs/{id}/test-video`, `GET /api/video-tests/{dataset}` | keep a checked video as a test video; list them |
+| `POST /api/runs/{id}/video-test`, `GET /api/runs/{id}/video-test`, `PUT /api/runs/{id}/alert-settings` | run and read the video test; keep alert settings for the model |
 
 How it behaves:
 

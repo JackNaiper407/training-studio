@@ -16,7 +16,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from studio.data.coco import CocoSplit, LabelMap, build_label_map, load_split, take_subset
+from studio.data.coco import CocoSplit, LabelMap, build_label_map, load_split, merge_extra, take_subset
 from studio.eval.detection import DetectionScorer
 from studio.inference.base import Detection, Detector
 from studio.plugins.frameworks.base import RunContext, TrainResult
@@ -120,6 +120,9 @@ def train(ctx: RunContext) -> TrainResult:
     total = len(train_split.images)
     train_split = take_subset(train_split, ctx.run.config.subset, ctx.run.config.seed)
     used = len(train_split.images)
+    train_split, notes = merge_extra(train_split, [x.path for x in ctx.run.config.extra_train])
+    for note in notes:
+        ctx.log(note)
     ctx.log(f"Classes: {labels.names}  |  train {used}" + (f" of {total} (subset)" if used < total else "")
             + f" images, valid {len(valid_split.images)}")
 

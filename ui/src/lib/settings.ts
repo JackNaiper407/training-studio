@@ -89,6 +89,8 @@ export interface TrainForm {
   preset: Preset;
   values: Record<string, SettingValue>;
   subset: string;
+  /** Extra training folders (the dataset's hard negatives, when ticked): `extra_train` in the config. */
+  extraTrain?: { path: string; name?: string; license: string; lic: string }[];
 }
 
 /** The run config sent to the backend: the same shape as configs/examples/*.yaml. */
@@ -106,6 +108,7 @@ export function buildConfig(form: TrainForm, fields: Setting[]): Record<string, 
   if (form.project) cfg.project = form.project;
   const subset = parseSubset(form.subset);
   if (subset !== undefined) cfg.subset = subset;
+  if (form.extraTrain?.length) cfg.extra_train = form.extraTrain;
   return cfg;
 }
 

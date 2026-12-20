@@ -36,6 +36,14 @@ class LoadedModel:
     task: str
     license_class: str
     alert_classes: list[str] | None
+    # Video alert settings chosen for this model (the video test's "Use these settings"): threshold, min_hits,
+    # window. None = the defaults (0.5, 5 of 10).
+    alert_settings: dict[str, Any] | None = None
+
+    def alert_setting(self, key: str) -> Any:
+        from studio.eval.video import DEFAULT_SETTINGS
+
+        return (self.alert_settings or {}).get(key, DEFAULT_SETTINGS[key])
 
 
 def locate(path: str | Path) -> tuple[str, Path]:
@@ -106,7 +114,8 @@ def load_model(path: str | Path, device: str = "auto", registry: Registry | None
             from studio.inference.onnx_detector import OnnxDetector
 
             pred = OnnxDetector(where)
-        return LoadedModel(pred, kind, where, task, meta.get("license_class", "grey"), meta.get("alert_classes"))
+        return LoadedModel(pred, kind, where, task, meta.get("license_class", "grey"), meta.get("alert_classes"),
+                           meta.get("alert_settings"))
 
     from studio.runner.device import resolve_device
 
@@ -115,15 +124,21 @@ def load_model(path: str | Path, device: str = "auto", registry: Registry | None
     fw = _framework(info, registry)
     make = fw.classifier if task == "classification" else fw.detector
     pred = make(where / "model", task, resolve_device(device))
-    return LoadedModel(pred, kind, where, task, info.get("license_class", "grey"), _run_alert_classes(info, registry))
+    return LoadedModel(pred, kind, where, task, info.get("license_class", "grey"), _run_alert_classes(info, registry),
+                       info.get("alert_settings"))
 
 
-def predict(model: LoadedModel, input_path: str | Path, out_dir: str | Path | None = None, threshold: float = 0.5,
-            checks_per_second: float = 5.0, window: int = 10, min_hits: int = 5,
-            alert_classes: list[str] | None = None, progress: bool = True,
+def predict(model: LoadedModel, input_path: str | Path, out_dir: str | Path | None = None,
+            threshold: float | None = None, checks_per_second: float = 5.0, window: int | None = None,
+            min_hits: int | None = None, alert_classes: list[str] | None = None, progress: bool = True,
             log: Callable[[str], None] = print) -> tuple[str, Path, dict[str, Any]]:
-    """Run on an image, a folder of images or a video. Returns (what, output folder, summary)."""
+    """Run on an image, a folder of images or a video. Returns (what, output folder, summary).
+    threshold / window / min_hits left as None come from the model's alert settings (or the defaults)."""
     from studio.inference import media
+
+    threshold = model.alert_setting("threshold") if threshold is None else threshold
+    window = model.alert_setting("window") if window is None else window
+    min_hits = model.alert_setting("min_hits") if min_hits is None else min_hits
 
     src = Path(input_path)
     if not src.exists():

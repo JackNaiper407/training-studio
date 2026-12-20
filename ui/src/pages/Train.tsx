@@ -145,6 +145,8 @@ function ChoiceRow({
   );
 }
 
+const hn = (n: number) => `${n.toLocaleString()} frame${n === 1 ? "" : "s"}`;
+
 export default function Train() {
   const reg = useRegistry();
   const datasetsQ = useDatasets();
@@ -287,7 +289,7 @@ export default function Train() {
                 <span className="text-sm text-mute">Dataset</span>
                 {datasets.length === 0 && <Notice tone="warn">No dataset for this task in the registry yet.</Notice>}
                 {datasets.map((d) => (
-                  <ChoiceRow key={d.id} name="dataset" value={d.id} checked={form.dataset === d.id} onSelect={() => set({ dataset: d.id })}>
+                  <ChoiceRow key={d.id} name="dataset" value={d.id} checked={form.dataset === d.id} onSelect={() => set({ dataset: d.id, extraTrain: [] })}>
                     <div className="flex flex-wrap items-center gap-2">
                       <b>{d.name}</b>
                       <LicenseBadge lic={d.lic} text={d.license} />
@@ -300,6 +302,31 @@ export default function Train() {
                     </div>
                   </ChoiceRow>
                 ))}
+                {dataset?.hard_negatives && (
+                  <label className="flex items-start gap-2 rounded-lg border border-line p-3 text-[15px]">
+                    <input
+                      type="checkbox"
+                      className="mt-1 size-4"
+                      checked={Boolean(form.extraTrain?.some((x) => x.path === dataset.hard_negatives!.path))}
+                      onChange={(e) => {
+                        const hn = dataset.hard_negatives!;
+                        set({
+                          extraTrain: e.target.checked
+                            ? [{ path: hn.path, name: hn.name, license: hn.license, lic: hn.lic }]
+                            : [],
+                        });
+                      }}
+                    />
+                    <span>
+                      <b>Add {hn(dataset.hard_negatives.images)} from your false alarms</b> (hard negatives, from{" "}
+                      {dataset.hard_negatives.alerts} alert{dataset.hard_negatives.alerts === 1 ? "" : "s"} marked on Try it). They teach the
+                      model which scenes are <i>not</i> a detection.{" "}
+                      <span className="text-mute">
+                        Training images only, on This machine. License: <LicenseBadge lic={dataset.hard_negatives.lic} text={dataset.hard_negatives.license} />
+                      </span>
+                    </span>
+                  </label>
+                )}
               </div>
             </div>
           </Card>
