@@ -100,6 +100,47 @@ def cmd_data_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_data_build(args: argparse.Namespace) -> int:
+    import json
+
+    from pydantic import ValidationError
+
+    from studio.core.registry import RegistryError, default_registry_dir, load_registry
+    from studio.data.builder import Recipe, build_and_register, plan, resolve_sources
+    from studio.data.coco import DataError
+
+    try:
+        recipe = Recipe.model_validate(json.loads(Path(args.recipe).read_text(encoding="utf-8")))
+    except (OSError, ValueError, ValidationError) as e:
+        return _print_problems("Can't read the recipe", [str(e)])
+    home = Path(args.home).resolve() if args.home else Path.cwd()
+    registry_dir = Path(args.registry) if args.registry else (home / "registry" if args.home else default_registry_dir())
+    try:
+        reg = load_registry(registry_dir)
+        sources, problems = resolve_sources(recipe, reg, home)
+        if problems:
+            return _print_problems("Can't use the sources", problems)
+        p = plan(recipe, sources)
+        for s in p.sources:
+            mapped = ", ".join(f"{c} -> {t}" for c, t in s["mapping"].items())
+            print(f"{s['label']}: {mapped or 'no boxes (pictures with nothing to find)'}")
+        for name, v in p.splits.items():
+            boxes = ", ".join(f"{c} {n}" for c, n in v["boxes"].items())
+            print(f"  {name:5}: {v['images']} images ({boxes}; {v['empty']} with nothing to find, {v['skipped']} skipped)")
+        for w in p.warnings:
+            print(f"  ! {w}")
+        if p.problems:
+            return _print_problems("Can't build it", p.problems)
+        if args.dry_run:
+            print("Dry run: nothing written.")
+            return 0
+        entry, _ = build_and_register(recipe, reg, registry_dir, home)
+    except (DataError, RegistryError) as e:
+        return _print_problems("Can't build it", e.problems)
+    print(f"Built data/{recipe.id} ({entry['size']} images, license class {entry['lic']}) and added it to the registry.")
+    return 0
+
+
 def cmd_train(args: argparse.Namespace) -> int:
     from studio.data import DataError
     from studio.plugins.frameworks import PluginNotAvailable
@@ -383,6 +424,12 @@ def build_parser() -> argparse.ArgumentParser:
     dc.add_argument("folder", help="dataset folder")
     dc.add_argument("--format", help="'COCO JSON' or 'Folder per class' (default: detected)")
     dc.set_defaults(func=cmd_data_check)
+    db = data.add_parser("build", help="build a new dataset by merging datasets, with their classes mapped (a recipe)")
+    db.add_argument("recipe", help="recipe JSON: {id, name, classes, sources: [{dataset | path, mapping}]}")
+    db.add_argument("--dry-run", action="store_true", help="show what it would contain; write nothing")
+    db.add_argument("--registry", help="registry folder (default: the project's registry/)")
+    db.add_argument("--home", help="project folder: relative paths and data/<id> start here (default: this folder)")
+    db.set_defaults(func=cmd_data_build)
 
     tr = sub.add_parser("train", help="train and evaluate a run config on this machine")
     tr.add_argument("file", nargs="?", help="path to a run config (YAML)")

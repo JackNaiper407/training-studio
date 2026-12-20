@@ -30,6 +30,7 @@ from pydantic import BaseModel
 
 from studio.backend.estimates import estimate
 from studio.backend.jobs import JobStore
+from studio.backend.dataset_builder import add_dataset_builder_routes
 from studio.backend.feedback import add_feedback_routes
 from studio.data import hard_negatives
 from studio.backend.media import add_media_routes, job_extras
@@ -627,6 +628,7 @@ def create_app(settings: BackendSettings | None = None) -> FastAPI:
 
     add_media_routes(app, backend, job_view)
     add_feedback_routes(app, backend, job_view)
+    add_dataset_builder_routes(app, backend)
 
     # ------------------------------------------------------------------ the app's screens (last: catch-all)
     add_ui_routes(app, Path(settings.ui_dir) if settings.ui_dir else default_ui_dir())

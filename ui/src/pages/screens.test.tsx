@@ -7,10 +7,11 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfusionMatrix } from "@/components/viz";
 import { ProjectContext } from "@/lib/queries";
-import type { CompareResult } from "@/lib/types";
+import type { CompareResult, MergeRecipe } from "@/lib/types";
 import { compareRows } from "./Compare";
 import { splitPercent } from "./Data";
 import Evaluate, { VideoTest } from "./Evaluate";
+import { explicitRecipe, parseClasses } from "./MergeDatasets";
 import RegistryPage from "./RegistryPage";
 import Runs from "./Runs";
 import TryIt, { alertClasses, clock, frameAt, parseClock, parseFrames, Timeline, timecode } from "./TryIt";
@@ -232,6 +233,20 @@ describe("Plug-in registry", () => {
     fireEvent.click(screen.getByRole("button", { name: "Validate and add" }));
     expect(await screen.findByText("model 'm': unknown task 'nope'")).toBeInTheDocument();
     expect(posted[0]).toEqual({ url: "/api/registry/model", body: expect.objectContaining({ id: "m", task: "nope" }) });
+  });
+});
+
+describe("Merge datasets", () => {
+  it("reads the class list and writes every mapping down before building", () => {
+    expect(parseClasses(" cigarette, smoking ,, cigarette ")).toEqual(["cigarette", "smoking"]);
+    const recipe: MergeRecipe = {
+      id: "v2", name: "V2", classes: ["cigarette", "smoking"], split: "keep",
+      sources: [{ dataset: "a", mapping: { vape: "remove" } }, { path: "data/hn", mapping: {} }],
+    };
+    const preview = { sources: [{ mapping: { cig: "cigarette", vape: "skip" } }, { mapping: {} }] } as never;
+    const out = explicitRecipe(recipe, preview);
+    expect(out.sources[0].mapping).toEqual({ cig: "cigarette", vape: "remove" }); // the user's choice wins
+    expect(out.sources[1].mapping).toEqual({});
   });
 });
 

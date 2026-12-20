@@ -329,6 +329,28 @@ what it knew.
 
 Compare the new run with the old one on **Compare** and on **Evaluate → Video test**.
 
+### 7. Make a new dataset by merging others
+
+**Data → Merge datasets**: name it, list its classes (e.g. `cigarette, smoking`), add the source
+datasets (and your hard negatives), and choose what each source class becomes:
+
+- one of the new classes (e.g. `cig` → `cigarette`, `smoker` → `smoking`);
+- **Remove boxes, keep image**: for classes that truly aren't a detection (`not_smoking`, `person`);
+  the image then teaches the model what isn't one;
+- **Skip these images**: for things that might look like one (`vape`).
+
+Guesses are filled in; check them. The preview shows images and boxes per split before anything
+is written. Each source keeps its own train / valid / test split, so test images are never
+trained on. The result is a normal dataset in `data/<id>/` (images are hard links, so it takes
+almost no space) with `recipe.json` and `ATTRIBUTION.txt` (credit for CC BY sources). Use
+**Rebuild or change** after a source gets new images, and **Download .zip** (COCO JSON) to use the
+dataset elsewhere. From a terminal:
+
+```sh
+uv run studio data build recipe.json --dry-run   # see what it would contain
+uv run studio data build recipe.json
+```
+
 ## The app
 
 The app's screens run in your browser and talk to the backend on this machine.

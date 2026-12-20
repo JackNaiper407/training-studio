@@ -2,14 +2,15 @@
 // images with their boxes, and adding a dataset from a folder on this machine.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderPlus } from "lucide-react";
+import { Combine, Download, FolderPlus } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { BoxImage, HBars, SERIES } from "@/components/viz";
 import { Badge, Button, Card, cn, inputClass, Label, LicenseBadge, Notice, PageHead, Spinner } from "@/components/ui";
 import { api, ApiError, urls } from "@/lib/api";
 import { useDatasets, useProject, useRegistry } from "@/lib/queries";
-import type { Dataset, DatasetCheck, LicenseClass } from "@/lib/types";
+import type { Dataset, DatasetCheck, LicenseClass, MergeRecipe } from "@/lib/types";
+import MergeDatasets from "./MergeDatasets";
 
 const SPLIT_NAME: Record<string, string> = { train: "Training", valid: "Validation", test: "Test" };
 
@@ -23,7 +24,7 @@ export function splitPercent(splits: DatasetCheck["splits"]): [number, number, n
   return [p[0], p[1], p[2]];
 }
 
-function Problems({ error }: { error: unknown }) {
+export function Problems({ error }: { error: unknown }) {
   if (!error) return null;
   const e = error as ApiError;
   return (
@@ -300,11 +301,19 @@ export default function Data() {
   const { project } = useProject();
   const [params, setParams] = useSearchParams();
   const [adding, setAdding] = useState(false);
+  // The merge panel: closed, a new merge, or a rebuild of a merged dataset (its recipe).
+  const [merging, setMerging] = useState<{ initial?: MergeRecipe } | null>(null);
   const all = datasets.data ?? [];
   const ordered = project ? [...all.filter((d) => d.task === project.task), ...all.filter((d) => d.task !== project.task)] : all;
   const ds = all.find((d) => d.id === params.get("ds")) ?? all.find((d) => d.id === project?.dataset) ?? ordered[0];
   const check = useQuery({ queryKey: ["check", ds?.id], queryFn: () => api.checkDataset(ds!.id), enabled: Boolean(ds?.available), retry: false });
   const taskName = (id: string) => reg.data?.tasks.find((t) => t.id === id)?.name ?? id;
+  const recipe = useQuery({
+    queryKey: ["recipe", ds?.id, ds?.size],
+    queryFn: () => api.datasetRecipe(ds!.id),
+    enabled: Boolean(ds?.available),
+    retry: false,
+  });
 
   return (
     <>
@@ -312,9 +321,14 @@ export default function Data() {
         title="Data"
         sub="What's in each dataset's files: splits, class balance, automatic warnings and a preview of the boxes."
         actions={
-          <Button onClick={() => setAdding((a) => !a)}>
-            <FolderPlus className="size-4" aria-hidden /> {adding ? "Close" : "Add a dataset"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => (setMerging(merging ? null : {}), setAdding(false))}>
+              <Combine className="size-4" aria-hidden /> {merging ? "Close" : "Merge datasets"}
+            </Button>
+            <Button onClick={() => (setAdding((a) => !a), setMerging(null))}>
+              <FolderPlus className="size-4" aria-hidden /> {adding ? "Close" : "Add a dataset"}
+            </Button>
+          </div>
         }
       />
       {datasets.isPending && <Spinner />}
@@ -341,6 +355,13 @@ export default function Data() {
 
         <div className="grid min-w-0 content-start gap-4">
           {adding && <AddDataset onAdded={(id) => (setParams({ ds: id }), setAdding(false))} />}
+          {merging && (
+            <MergeDatasets
+              key={merging.initial?.id ?? "new"}
+              initial={merging.initial}
+              onBuilt={(id) => (setParams({ ds: id }), setMerging(null))}
+            />
+          )}
           {ds && (
             <Card title={ds.name} action={<LicenseBadge lic={ds.lic} text={ds.license} />}>
               <dl className="grid gap-x-6 gap-y-1.5 text-[15px] sm:grid-cols-[auto_1fr]">
@@ -362,7 +383,39 @@ export default function Data() {
                     <dd>{ds.alert_classes.join(", ")}</dd>
                   </>
                 )}
+                {recipe.data && (
+                  <>
+                    <dt className="text-mute">Built from</dt>
+                    <dd>
+                      {recipe.data.sources.map((x) => x.dataset ?? x.path).join(", ")}
+                      {(recipe.data.result as { built?: string } | undefined)?.built ? ` · ${(recipe.data.result as { built: string }).built.replace("T", " ")}` : ""}
+                    </dd>
+                  </>
+                )}
               </dl>
+              {ds.available && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <a
+                    className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line bg-panel px-3 text-sm font-semibold hover:border-mute"
+                    href={urls.datasetZip(ds.id)}
+                    download
+                  >
+                    <Download className="size-4" aria-hidden /> Download .zip (COCO JSON)
+                  </a>
+                  {recipe.data && (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        const { result: _, ...r } = recipe.data!;
+                        setMerging({ initial: r as MergeRecipe });
+                        setAdding(false);
+                      }}
+                    >
+                      <Combine className="size-4" aria-hidden /> Rebuild or change
+                    </Button>
+                  )}
+                </div>
+              )}
               <div className="mt-4 grid gap-4">
                 {!ds.available && (
                   <Notice>

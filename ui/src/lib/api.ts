@@ -11,6 +11,8 @@ import type {
   Feedback,
   HardNegatives,
   Job,
+  MergePreview,
+  MergeRecipe,
   MetricRow,
   Registry,
   RunView,
@@ -123,6 +125,9 @@ export const api = {
       "GET",
       `/api/datasets/${encodeURIComponent(id)}/samples?${q({ split, offset, limit: 12, label })}`,
     ),
+  mergePreview: (recipe: MergeRecipe) => request<MergePreview>("POST", "/api/datasets/merge/preview", { recipe }),
+  merge: (recipe: MergeRecipe) => request<{ id: string; size: number; linked: number; copied: number }>("POST", "/api/datasets/merge", { recipe }),
+  datasetRecipe: (id: string) => request<MergeRecipe & { result?: unknown }>("GET", `/api/datasets/${encodeURIComponent(id)}/recipe`),
   addEntry: (kind: string, entry: Record<string, unknown>) =>
     request<{ kind: string; file: string; entry: Record<string, unknown> }>("POST", `/api/registry/${kind}`, entry),
 
@@ -174,6 +179,7 @@ export const urls = {
     `/api/datasets/${encodeURIComponent(id)}/image?${q({ split, file })}`,
   runImage: (id: string, split: string, file: string) => `/api/runs/${encodeURIComponent(id)}/image?${q({ split, file })}`,
   jobFile: (job: number, name: string) => `/api/jobs/${job}/files/${name.split("/").map(encodeURIComponent).join("/")}`,
+  datasetZip: (id: string) => `/api/datasets/${encodeURIComponent(id)}/download`,
   exportZip: (id: string, format: string) => `/api/runs/${encodeURIComponent(id)}/exports/${encodeURIComponent(format)}/download`,
 };
 

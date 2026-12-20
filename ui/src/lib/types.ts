@@ -440,6 +440,52 @@ export interface VideoTestView {
   alert_settings: AlertSettings | null;
 }
 
+/** Merging datasets (Data screen): a recipe and its preview. A mapping value is a class of the new dataset,
+ *  "remove" (drop the boxes, keep the image) or "skip" (leave images with it out). */
+export interface MergeSource {
+  dataset?: string;
+  path?: string;
+  name?: string;
+  mapping: Record<string, string>;
+}
+
+export interface MergeRecipe {
+  id: string;
+  name: string;
+  classes: string[];
+  sources: MergeSource[];
+  split: "keep";
+  alert_classes?: string[] | null;
+}
+
+export interface MergeSplit {
+  images: number;
+  boxes: Record<string, number>;
+  empty: number;
+  skipped: number;
+}
+
+export interface MergePreview {
+  classes: string[];
+  sources: {
+    index: number;
+    label: string;
+    license: string;
+    lic: LicenseClass;
+    classes: Record<string, number>;
+    mapping: Record<string, string>;
+    suggested: string[];
+    splits: Record<string, number>;
+    goes_to: Record<string, string>;
+  }[];
+  splits: Record<string, MergeSplit>;
+  license: string;
+  lic: LicenseClass;
+  warnings: string[];
+  problems: string[];
+  rebuild: boolean;
+}
+
 /** One checked video frame from a prediction's <name>-detections.jsonl (boxes in video pixels: x1, y1, x2, y2). */
 export interface CheckedFrame {
   frame: number;
