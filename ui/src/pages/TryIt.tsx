@@ -190,7 +190,18 @@ function DetectionOverlay({
   );
 }
 
-/** "1:23", "1:23.5", "1:02:03", "83" or "83.5" -> seconds; null when it isn't a time. */
+/** 26.468 -> "00:26.46", 3725.2 -> "1:02:05.20": the same format as the alert times in the table (and the
+ *  backend's timecode()), cut to the hundredth so a time taken from the player never lands after the moment. */
+export function timecode(seconds: number) {
+  const hundredths = Math.max(0, Math.floor(seconds * 100 + 1e-6));
+  const h = Math.floor(hundredths / 360000);
+  const m = Math.floor((hundredths % 360000) / 6000);
+  const sec = (hundredths % 6000) / 100;
+  const ss = sec.toFixed(2).padStart(5, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${String(m).padStart(2, "0")}:${ss}`;
+}
+
+/** "00:26.46", "1:23", "1:23.5", "1:02:03.25", "83" or "83.5" -> seconds; null when it isn't a time. */
 export function parseClock(text: string): number | null {
   const t = text.trim();
   if (!/^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(t)) return null;
@@ -233,7 +244,12 @@ function MissedMoments({ fb, current, busy, onSave }: { fb: Feedback; current: n
   const [to, setTo] = useState("");
   const a = parseClock(from);
   const b = parseClock(to);
-  const bad = (from && a === null) || (to && b === null) || (a !== null && b !== null && b <= a);
+  const problem =
+    (from && a === null) || (to && b === null)
+      ? "Type times like the table's: 00:26.46 (minutes:seconds.hundredths)."
+      : a !== null && b !== null && b <= a
+        ? `"To" must be after "From": play the video on a little, then press Now for "To".`
+        : null;
   return (
     <div className="grid gap-2">
       <h3 className="font-semibold">Moments it missed</h3>
@@ -243,7 +259,7 @@ function MissedMoments({ fb, current, busy, onSave }: { fb: Feedback; current: n
           {fb.missed.map((m) => (
             <li key={m.start} className="flex items-center gap-3">
               <span className="tabular-nums">
-                {clock(m.start)} – {clock(m.end)}
+                {timecode(m.start)} – {timecode(m.end)}
               </span>
               <button
                 type="button"
@@ -269,12 +285,12 @@ function MissedMoments({ fb, current, busy, onSave }: { fb: Feedback; current: n
             <div className="flex gap-1">
               <input
                 id={`missed-${label}`}
-                className={cn(inputClass, "w-24 tabular-nums")}
-                placeholder="m:ss"
+                className={cn(inputClass, "w-28 tabular-nums")}
+                placeholder="mm:ss.xx"
                 value={value}
                 onChange={(e) => set(e.target.value)}
               />
-              <Button size="sm" onClick={() => set(clock(current))} title="Use the player's current time">
+              <Button size="sm" onClick={() => set(timecode(current))} title="Use the player's current time">
                 Now
               </Button>
             </div>
@@ -282,7 +298,7 @@ function MissedMoments({ fb, current, busy, onSave }: { fb: Feedback; current: n
         ))}
         <Button
           size="sm"
-          disabled={busy || a === null || b === null || Boolean(bad)}
+          disabled={busy || a === null || b === null || Boolean(problem)}
           onClick={() => {
             onSave([...fb.missed, { start: a!, end: b! }]);
             setFrom("");
@@ -292,7 +308,7 @@ function MissedMoments({ fb, current, busy, onSave }: { fb: Feedback; current: n
           <Plus className="size-4" aria-hidden /> Add
         </Button>
       </div>
-      {bad && <p className="text-sm text-bad">Times look like 1:23 or 1:23.5, and "To" must be after "From".</p>}
+      {problem && <p className="text-sm text-bad">{problem}</p>}
     </div>
   );
 }

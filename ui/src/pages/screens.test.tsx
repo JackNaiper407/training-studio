@@ -13,7 +13,7 @@ import { splitPercent } from "./Data";
 import Evaluate, { VideoTest } from "./Evaluate";
 import RegistryPage from "./RegistryPage";
 import Runs from "./Runs";
-import TryIt, { alertClasses, clock, frameAt, parseClock, parseFrames, Timeline } from "./TryIt";
+import TryIt, { alertClasses, clock, frameAt, parseClock, parseFrames, Timeline, timecode } from "./TryIt";
 
 const registry = {
   tasks: [{ id: "detection", name: "Object detection", formats: ["COCO JSON"], metrics: ["mAP50", "Recall"], kind: "vision" }],
@@ -251,6 +251,10 @@ describe("Video test", () => {
   it("reads typed times", () => {
     expect([parseClock("1:23"), parseClock("1:23.5"), parseClock("1:02:03"), parseClock("83")]).toEqual([83, 83.5, 3723, 83]);
     expect([parseClock("1:75"), parseClock("abc"), parseClock("")]).toEqual([null, null, null]);
+    expect(parseClock("00:26.46")).toBeCloseTo(26.46);
+    // "Now" uses the table's format, to the hundredth: two presses in the same second still differ.
+    expect([timecode(26.468), timecode(26.9), timecode(0), timecode(3725.2)]).toEqual(["00:26.46", "00:26.90", "00:00.00", "1:02:05.20"]);
+    expect(parseClock(timecode(818.92))).toBeCloseTo(818.92);
   });
 });
 
