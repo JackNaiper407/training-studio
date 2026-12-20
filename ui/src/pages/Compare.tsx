@@ -21,6 +21,12 @@ export function compareRows(c: CompareResult, modelName: (id?: string) => string
     { key: "dataset", label: "Data", values: runs.map((r) => r.dataset?.name ?? r.dataset?.id ?? r.dataset?.path ?? "–") },
     { key: "preset", label: "Preset", values: runs.map((r) => r.preset ?? "–") },
     { key: "subset", label: "Subset", values: runs.map((r) => (r.subset == null ? "all images" : String(r.subset))) },
+    { key: "classes", label: "Classes", values: runs.map((r) => (r.classes?.length ? r.classes.join(", ") : "all")) },
+    {
+      key: "extra_train",
+      label: "Extra training images",
+      values: runs.map((r) => (r.extra_train?.length ? r.extra_train.map((x) => x.name ?? x.path).join(", ") : "none")),
+    },
   ];
   const keys = [...new Set(runs.flatMap((r) => Object.keys(r.settings ?? {})))].sort();
   for (const k of keys) rows.push({ key: k, label: k, values: runs.map((r) => (r.settings && k in r.settings ? String(r.settings[k]) : "–")) });

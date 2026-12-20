@@ -289,7 +289,7 @@ export default function Train() {
                 <span className="text-sm text-mute">Dataset</span>
                 {datasets.length === 0 && <Notice tone="warn">No dataset for this task in the registry yet.</Notice>}
                 {datasets.map((d) => (
-                  <ChoiceRow key={d.id} name="dataset" value={d.id} checked={form.dataset === d.id} onSelect={() => set({ dataset: d.id, extraTrain: [] })}>
+                  <ChoiceRow key={d.id} name="dataset" value={d.id} checked={form.dataset === d.id} onSelect={() => set({ dataset: d.id, extraTrain: [], classes: undefined })}>
                     <div className="flex flex-wrap items-center gap-2">
                       <b>{d.name}</b>
                       <LicenseBadge lic={d.lic} text={d.license} />
@@ -302,6 +302,40 @@ export default function Train() {
                     </div>
                   </ChoiceRow>
                 ))}
+                {dataset?.classes && Object.keys(dataset.classes).length > 1 && form.task === "detection" && (
+                  <fieldset className="rounded-lg border border-line p-3">
+                    <legend className="px-1 text-sm text-mute">Classes to train</legend>
+                    <div className="flex flex-wrap gap-x-5 gap-y-2">
+                      {Object.keys(dataset.classes).map((c) => {
+                        const all = Object.keys(dataset.classes!);
+                        const chosen = form.classes?.length ? form.classes : all;
+                        const on = chosen.includes(c);
+                        return (
+                          <label key={c} className="flex items-center gap-2 text-[15px]">
+                            <input
+                              type="checkbox"
+                              className="size-4"
+                              checked={on}
+                              disabled={on && chosen.length === 1}
+                              onChange={() => {
+                                const next = on ? chosen.filter((x) => x !== c) : all.filter((x) => x === c || chosen.includes(x));
+                                set({ classes: next.length === all.length ? undefined : next });
+                              }}
+                            />
+                            {c}
+                            {dataset.alert_classes?.includes(c) && <Badge tone="bad">alert</Badge>}
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {form.classes?.length ? (
+                      <p className="mt-2 text-sm text-mute">
+                        Boxes of the other classes are left out; their images stay as pictures with nothing to find, which teaches the model what
+                        those scenes are <i>not</i>.
+                      </p>
+                    ) : null}
+                  </fieldset>
+                )}
                 {dataset?.hard_negatives && (
                   <label className="flex items-start gap-2 rounded-lg border border-line p-3 text-[15px]">
                     <input

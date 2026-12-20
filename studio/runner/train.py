@@ -211,6 +211,8 @@ def _train_locked(run: ResolvedRun, framework, device: str, data, run_dir: Path,
         "preset": cfg.preset,
         "settings": run.settings,
         "subset": cfg.subset,
+        "classes": cfg.classes,                      # None = every class of the dataset
+        "extra_train": [x.model_dump(by_alias=True, exclude_none=True) for x in cfg.extra_train],
         "seed": cfg.seed,
         "versions": _versions(),
     })

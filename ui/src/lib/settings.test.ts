@@ -81,6 +81,17 @@ describe("settings form", () => {
     expect(buildConfig({ ...form, extraTrain: [] }, settingsFor(plugin, "detection"))).not.toHaveProperty("extra_train");
   });
 
+  it("trains only the chosen classes, and Duplicate keeps them", () => {
+    const form: TrainForm = {
+      name: "", project: null, task: "detection", dataset: "smoking", model: "rtdetr18", compute: "local", preset: "fast",
+      values: {}, subset: "", classes: ["cigarette", "smoking"],
+    };
+    expect(buildConfig(form, settingsFor(plugin, "detection")).classes).toEqual(["cigarette", "smoking"]);
+    expect(buildConfig({ ...form, classes: undefined }, settingsFor(plugin, "detection"))).not.toHaveProperty("classes");
+    const run = { task: "detection", classes: ["smoking"], extra_train: [{ path: "data/hard-negatives/smoking", lic: "grey" }] } as unknown as RunView;
+    expect(formFromRun(run, null)).toMatchObject({ classes: ["smoking"], extraTrain: [{ path: "data/hard-negatives/smoking", license: "Unknown", lic: "grey" }] });
+  });
+
   it("copies an earlier run for Duplicate", () => {
     const run = { name: "quick", task: "detection", model: { id: "rtdetr18" }, dataset: { id: "smoking" }, compute: "local", preset: "fast", settings: { epochs: 10 }, subset: 300 } as unknown as RunView;
     expect(formFromRun(run, "p1")).toMatchObject({ name: "quick-copy", model: "rtdetr18", dataset: "smoking", preset: "fast", values: { epochs: 10 }, subset: "300" });

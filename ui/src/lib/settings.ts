@@ -91,6 +91,8 @@ export interface TrainForm {
   subset: string;
   /** Extra training folders (the dataset's hard negatives, when ticked): `extra_train` in the config. */
   extraTrain?: { path: string; name?: string; license: string; lic: string }[];
+  /** Detection: train only these classes (`classes` in the config). Unset or empty = all of the dataset's. */
+  classes?: string[];
 }
 
 /** The run config sent to the backend: the same shape as configs/examples/*.yaml. */
@@ -109,6 +111,7 @@ export function buildConfig(form: TrainForm, fields: Setting[]): Record<string, 
   const subset = parseSubset(form.subset);
   if (subset !== undefined) cfg.subset = subset;
   if (form.extraTrain?.length) cfg.extra_train = form.extraTrain;
+  if (form.classes?.length) cfg.classes = form.classes;
   return cfg;
 }
 
@@ -122,6 +125,8 @@ export function formFromRun(run: RunView, project: string | null): Partial<Train
   if (run.preset) out.preset = run.preset;
   if (run.settings) out.values = { ...run.settings };
   out.subset = run.subset == null ? "" : String(run.subset);
+  out.classes = run.classes?.length ? [...run.classes] : undefined;
+  out.extraTrain = (run.extra_train ?? []).map((x) => ({ path: x.path, name: x.name, license: x.license ?? "Unknown", lic: x.lic ?? "grey" }));
   out.name = run.name ? `${run.name}-copy` : "";
   return out;
 }

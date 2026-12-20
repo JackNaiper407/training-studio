@@ -127,6 +127,23 @@ def take_subset(split: CocoSplit, subset: int | float | None, seed: int) -> Coco
     return CocoSplit(split.name, split.folder, images, anns, split.categories)
 
 
+def keep_classes(split: CocoSplit, names: list[str] | None) -> CocoSplit:
+    """The split with only boxes of the classes `names` (by name; a run config's `classes`). Images whose boxes
+    were all of other classes stay, with nothing to find: the model learns those scenes aren't any of `names`.
+    Raises DataError if a name isn't a class of the split."""
+    if not names:
+        return split
+    used = {a["category_id"] for anns in split.annotations.values() for a in anns}
+    present = {c["name"] for c in split.categories if c["id"] in used}
+    missing = [n for n in names if n not in present]
+    if missing and split.name == "train":
+        raise DataError([f"classes: {missing} have no boxes in the train split; it has {sorted(present)}"])
+    keep_ids = {c["id"] for c in split.categories if c["name"] in names}
+    annotations = {k: kept for k, v in split.annotations.items() if (kept := [a for a in v if a["category_id"] in keep_ids])}
+    categories = [c for c in split.categories if c["id"] in keep_ids]
+    return CocoSplit(split.name, split.folder, split.images, annotations, categories)
+
+
 def merge_extra(train: CocoSplit, extra_roots: list[str | Path]) -> tuple[CocoSplit, list[str]]:
     """The train split with the train images of other COCO folders added (`extra_train` in a run config).
 

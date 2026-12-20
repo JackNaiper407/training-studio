@@ -165,6 +165,8 @@ export interface ConfigCheck {
   preset: Preset;
   settings: Record<string, SettingValue>;
   subset: number | null;
+  classes?: string[] | null;
+  extra_train?: { path: string; name?: string; license?: string; lic?: string }[];
   license_class: LicenseClass;
   license: string;
   warnings: string[];
@@ -211,6 +213,8 @@ export interface RunView {
   preset: Preset | null;
   settings: Record<string, SettingValue> | null;
   subset: number | null;
+  classes?: string[] | null;
+  extra_train?: { path: string; name?: string; license?: string; lic?: string }[];
   progress: Progress | null;
   eval: Record<string, number> | null;
   eval_split: string | null;
@@ -497,6 +501,8 @@ export interface CompareResult {
     eval_split: string | null;
     settings: Record<string, SettingValue> | null;
     subset: number | null;
+    classes?: string[] | null;
+    extra_train?: { path: string; name?: string; license?: string; lic?: string }[];
     preset: string | null;
     seconds: number | null;
     license_class: LicenseClass | null;

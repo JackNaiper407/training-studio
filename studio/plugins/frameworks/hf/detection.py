@@ -16,7 +16,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from studio.data.coco import CocoSplit, LabelMap, build_label_map, load_split, merge_extra, take_subset
+from studio.data.coco import CocoSplit, LabelMap, build_label_map, keep_classes, load_split, merge_extra, take_subset
 from studio.eval.detection import DetectionScorer
 from studio.inference.base import Detection, Detector
 from studio.plugins.frameworks.base import RunContext, TrainResult
@@ -114,9 +114,14 @@ def train(ctx: RunContext) -> TrainResult:
     from transformers import AutoModelForObjectDetection
 
     s = ctx.settings
-    train_split = load_split(ctx.data_root, "train")
-    valid_split = load_split(ctx.data_root, "valid")
+    chosen = ctx.run.config.classes
+    train_split = keep_classes(load_split(ctx.data_root, "train"), chosen)
+    valid_split = keep_classes(load_split(ctx.data_root, "valid"), chosen)
     labels = build_label_map(train_split)  # from the full split, so a subset can't lose a rare class
+    if chosen:
+        empty = sum(1 for img in train_split.images if not train_split.annotations.get(img["id"]))
+        ctx.log(f"Training only {chosen}: other classes' boxes are left out; {empty} training images now have "
+                f"nothing to find (they teach the model what isn't one of these classes).")
     total = len(train_split.images)
     train_split = take_subset(train_split, ctx.run.config.subset, ctx.run.config.seed)
     used = len(train_split.images)

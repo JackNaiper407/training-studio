@@ -302,6 +302,10 @@ Scores on test images don't show false alarms on real footage. The app has a loo
 4. **Train:** tick *Add N frames from your false alarms*, train again, and run the video test on the
    new run to see whether it helped. In a config file this is:
 
+   To train only the classes you care about (e.g. leave out `not_smoking`), untick the others under
+   *Classes to train*, or in a config: `classes: [cigarette, smoking]`. Images that only had the
+   other classes stay in training as pictures with nothing to find.
+
    ```yaml
    extra_train:
      - {path: data/hard-negatives/smoking, license: "Frames from your own videos", lic: grey}

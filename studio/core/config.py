@@ -14,6 +14,7 @@ so it also works for models and data that aren't in the registry.
     preset: balanced             # fast | balanced | accurate
     settings: {batch: 4}         # overrides; everything else comes from the plug-in's defaults
     subset: 300                  # optional: train on 300 random training images (or a fraction, 0.25)
+    classes: [cigarette, smoking]  # optional (detection): train only these classes; other boxes are left out
     extra_train:                 # optional: more training images from other COCO folders (e.g. hard negatives)
       - {path: data/hard-negatives/smoking, license: "Frames from your own videos", lic: grey}
     tracking: auto               # auto | mlflow | none (a metrics.jsonl file is always written)
@@ -107,6 +108,9 @@ class RunConfig(_Base):
     # Train on part of the training images: a count (300) or a fraction (0.25). Validation and test
     # stay whole, so scores stay comparable with full runs. The same seed picks the same images.
     subset: PositiveInt | Annotated[float, Field(gt=0, lt=1)] | None = None
+    # Detection: train only these classes. Boxes of the dataset's other classes are left out everywhere (train,
+    # validation, test); their images stay, as pictures with nothing of these classes in them.
+    classes: list[Annotated[str, Field(min_length=1)]] | None = Field(default=None, min_length=1)
     extra_train: list[ExtraData] = Field(default_factory=list)
     bake_off: BakeOff | None = None
     seed: int = 42
@@ -220,6 +224,19 @@ def resolve_run(cfg: RunConfig, reg: Registry) -> ResolvedRun:
         resolved, _ = _resolve_model(m, task, reg, f"bake_off.models[{i}]", p)
         if resolved is not None:
             bake.append(resolved)
+
+    if cfg.classes is not None:
+        if task.id != "detection":
+            p.append(f"classes: choosing classes works for detection for now, not '{task.id}'")
+        if len(set(cfg.classes)) != len(cfg.classes):
+            p.append("classes: a class is listed twice")
+        known = reg.dataset(cfg.dataset).classes if isinstance(cfg.dataset, str) and reg.dataset(cfg.dataset) else None
+        if known:
+            unknown = [c for c in cfg.classes if c not in known]
+            if unknown:
+                p.append(f"classes: {unknown} aren't classes of the dataset; it has {sorted(known)}")
+        if dataset is not None and dataset.alert_classes:
+            dataset.alert_classes = [c for c in dataset.alert_classes if c in cfg.classes] or None
 
     if cfg.extra_train:
         if dataset is not None and dataset.format != "COCO JSON":

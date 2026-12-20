@@ -134,6 +134,7 @@ function DetectionOverlay({
   height,
   maxGap,
   alertClasses: alertSet,
+  onlyAlert = false,
 }: {
   video: RefObject<HTMLVideoElement | null>;
   frames: CheckedFrame[];
@@ -141,6 +142,8 @@ function DetectionOverlay({
   height: number;
   maxGap: number;
   alertClasses: string[];
+  /** Draw only the alert classes' boxes (other classes, e.g. not_smoking, are hidden). */
+  onlyAlert?: boolean;
 }) {
   const [index, setIndex] = useState(-1);
   useEffect(() => {
@@ -160,7 +163,7 @@ function DetectionOverlay({
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [video, frames, maxGap]);
-  const dets = index >= 0 ? frames[index].detections : [];
+  const dets = (index >= 0 ? frames[index].detections : []).filter((d) => !onlyAlert || alertSet.includes(d.label));
   const font = Math.max(14, Math.round(width / 70));
   return (
     <svg
@@ -318,6 +321,7 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
   const [playable, setPlayable] = useState(true);
   const [current, setCurrent] = useState(0);
   const [showBoxes, setShowBoxes] = useState(true);
+  const [showOthers, setShowOthers] = useState(false);
   const tableBox = useRef<HTMLDivElement>(null);
   const s = r.summary;
   const alerts = s.alerts ?? [];
@@ -362,6 +366,7 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
       box.scrollTo({ top: Math.max(0, top - 8), behavior: "smooth" });
     }
   }, [activeStart]);
+  const otherClasses = Object.keys(s.per_class ?? {}).filter((c) => s.alert_classes?.length && !s.alert_classes.includes(c));
   const fps = s.video?.fps || 25;
   const checkEvery = s.settings?.check_every_frames ?? Math.max(1, Math.round(fps / (s.settings?.checks_per_second || 5)));
   const maxGap = (1.5 * checkEvery) / fps;
@@ -389,6 +394,12 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
           {frames.isError && <span className="font-normal text-bad">({(frames.error as Error).message})</span>}
         </label>
       )}
+      {playable && showBoxes && otherClasses.length > 0 && (
+        <label className="-mt-2 flex w-fit items-center gap-2 text-sm">
+          <input type="checkbox" className="size-4" checked={showOthers} onChange={(e) => setShowOthers(e.target.checked)} />
+          Also show {otherClasses.join(", ")} (classes that don't raise an alert)
+        </label>
+      )}
       {playable ? (
         <div className="relative">
           <video
@@ -408,6 +419,7 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
               height={s.video.height}
               maxGap={maxGap}
               alertClasses={s.alert_classes ?? []}
+              onlyAlert={!showOthers && Boolean(s.alert_classes?.length)}
             />
           )}
         </div>
@@ -542,7 +554,9 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
         <details>
           <summary className="cursor-pointer text-sm font-semibold">Per class</summary>
           <ul className="mt-2 grid gap-1 text-[15px]">
-            {Object.entries(s.per_class).map(([c, segs]) => (
+            {Object.entries(s.per_class)
+              .filter(([c]) => showOthers || !otherClasses.includes(c))
+              .map(([c, segs]) => (
               <li key={c}>
                 <b>{c}</b>: {segs.length ? segs.map((x) => `${x.start_time}–${x.end_time}`).join(", ") : "not seen"}
               </li>
