@@ -302,6 +302,7 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
   const [playable, setPlayable] = useState(true);
   const [current, setCurrent] = useState(0);
   const [showBoxes, setShowBoxes] = useState(true);
+  const tableBox = useRef<HTMLDivElement>(null);
   const s = r.summary;
   const alerts = s.alerts ?? [];
   const detectionsUrl = s.files?.detections ? urls.jobFile(job.id, s.files.detections) : null;
@@ -334,6 +335,17 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
   });
   const fbBusy = verdict.isPending || missed.isPending;
   const falseCount = fb ? Object.values(fb.alerts).filter((v) => v === "false_alarm").length : 0;
+  const activeStart = alerts.find((a) => current >= a.start && current < a.end)?.start;
+  useEffect(() => {
+    const box = tableBox.current;
+    const row = activeStart === undefined ? null : box?.querySelector<HTMLElement>(`tr[data-start="${activeStart}"]`);
+    if (!box || !row) return;
+    const header = box.querySelector("thead")?.getBoundingClientRect().height ?? 0;
+    const top = row.offsetTop - header;
+    if (top < box.scrollTop || row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) {
+      box.scrollTo({ top: Math.max(0, top - 8), behavior: "smooth" });
+    }
+  }, [activeStart]);
   const fps = s.video?.fps || 25;
   const checkEvery = s.settings?.check_every_frames ?? Math.max(1, Math.round(fps / (s.settings?.checks_per_second || 5)));
   const maxGap = (1.5 * checkEvery) / fps;
@@ -388,68 +400,77 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
       )}
       {s.video && <Timeline duration={s.video.duration} segments={alerts} onSeek={playable ? seek : undefined} current={playable ? current : undefined} />}
       {alerts.length > 0 && (
-        <table className="w-full max-w-5xl text-left text-[15px]">
-          <thead className="text-sm text-mute">
-            <tr>
-              <th className="py-1.5 pr-4 font-semibold">From</th>
-              <th className="py-1.5 pr-4 font-semibold">To</th>
-              <th className="py-1.5 pr-4 font-semibold">Length</th>
-              <th className="py-1.5 pr-4 font-semibold">Detected</th>
-              <th className="py-1.5 pr-4 font-semibold">Peak score</th>
-              {fb && <th className="py-1.5 font-semibold">Your check</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {alerts.map((a) => {
-              const active = playable && current >= a.start && current < a.end;
-              const classes = alertClasses(a, s.per_class, s.alert_classes ?? undefined);
-              const v = fb?.alerts[alertKey(a.start)];
-              return (
-              <tr
-                key={a.start}
-                className={cn("border-t border-line", active && "bg-bad/10", v === "false_alarm" && "text-mute")}
-                aria-current={active ? "true" : undefined}
-              >
-                <td className="py-1.5 pr-4">
-                  {playable ? (
-                    <button type="button" className="font-semibold underline" onClick={() => seek(a.start)}>
-                      {a.start_time}
-                    </button>
-                  ) : (
-                    a.start_time
-                  )}
-                </td>
-                <td className="py-1.5 pr-4">{a.end_time}</td>
-                <td className="py-1.5 pr-4">{a.duration.toFixed(1)} s</td>
-                <td className="py-1.5 pr-4">
-                  {classes.length ? (
-                    <span className="flex flex-wrap gap-1">
-                      {classes.map((c) => (
-                        <Badge key={c.label} tone="bad">
-                          {c.label}
-                          {c.hits !== undefined && <span className="ml-1 font-normal tabular-nums opacity-80">×{c.hits}</span>}
-                        </Badge>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="text-mute">—</span>
-                  )}
-                </td>
-                <td className="py-1.5 pr-4 tabular-nums">{a.peak_score.toFixed(2)}</td>
-                {fb && (
-                  <td className="py-1.5">
-                    <VerdictButtons
-                      value={v}
-                      busy={fbBusy}
-                      onChange={(nv) => verdict.mutate({ start: a.start, v: nv })}
-                    />
-                  </td>
-                )}
+        <div
+          ref={tableBox}
+          className="max-h-[360px] max-w-5xl overflow-y-auto rounded-lg border border-line"
+          role="region"
+          aria-label="Alerts"
+          tabIndex={0}
+        >
+          <table className="w-full text-left text-[15px]">
+            <thead className="sticky top-0 z-10 bg-panel text-sm text-mute shadow-[0_1px_0_var(--line)]">
+              <tr>
+                <th className="py-1.5 pr-4 pl-3 font-semibold">From</th>
+                <th className="py-1.5 pr-4 font-semibold">To</th>
+                <th className="py-1.5 pr-4 font-semibold">Length</th>
+                <th className="py-1.5 pr-4 font-semibold">Detected</th>
+                <th className="py-1.5 pr-4 font-semibold">Peak score</th>
+                {fb && <th className="py-1.5 font-semibold">Your check</th>}
               </tr>
-              );
-            })}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {alerts.map((a) => {
+                const active = playable && current >= a.start && current < a.end;
+                const classes = alertClasses(a, s.per_class, s.alert_classes ?? undefined);
+                const v = fb?.alerts[alertKey(a.start)];
+                return (
+                <tr
+                  key={a.start}
+                  data-start={a.start}
+                  className={cn("border-t border-line", active && "bg-bad/10", v === "false_alarm" && "text-mute")}
+                  aria-current={active ? "true" : undefined}
+                >
+                  <td className="py-1.5 pr-4 pl-3">
+                    {playable ? (
+                      <button type="button" className="font-semibold underline" onClick={() => seek(a.start)}>
+                        {a.start_time}
+                      </button>
+                    ) : (
+                      a.start_time
+                    )}
+                  </td>
+                  <td className="py-1.5 pr-4">{a.end_time}</td>
+                  <td className="py-1.5 pr-4">{a.duration.toFixed(1)} s</td>
+                  <td className="py-1.5 pr-4">
+                    {classes.length ? (
+                      <span className="flex flex-wrap gap-1">
+                        {classes.map((c) => (
+                          <Badge key={c.label} tone="bad">
+                            {c.label}
+                            {c.hits !== undefined && <span className="ml-1 font-normal tabular-nums opacity-80">×{c.hits}</span>}
+                          </Badge>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="text-mute">—</span>
+                    )}
+                  </td>
+                  <td className="py-1.5 pr-4 tabular-nums">{a.peak_score.toFixed(2)}</td>
+                  {fb && (
+                    <td className="py-1.5">
+                      <VerdictButtons
+                        value={v}
+                        busy={fbBusy}
+                        onChange={(nv) => verdict.mutate({ start: a.start, v: nv })}
+                      />
+                    </td>
+                  )}
+                </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       {feedback.isError && (
         <Notice>
