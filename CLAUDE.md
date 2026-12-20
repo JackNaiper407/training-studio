@@ -78,6 +78,7 @@ The app and the repo must work on **any machine**, not just the one it was devel
 - **Code rules:** use `pathlib` for paths; no shell-specific scripts (Python entry points or cross-platform task runners only); no absolute paths in configs or the repo. Line endings are LF (`.gitattributes`).
 - **Installs are reproducible per OS:** `pyproject.toml` plus a lockfile. PyTorch is installed per platform (CUDA build on NVIDIA machines, default build on macOS, CPU build elsewhere), documented in the README.
 - **Tests must pass on CPU,** so the suite runs on every machine, including macOS and CI. GPU tests are marked and skipped when there's no GPU.
+- **Machines that reset on restart** (the owner's Windows PC has Reboot Restore: C: goes back to a snapshot at every restart, D: is kept): tools live on the kept drive (`D:\DevTools`: uv, uv's Python, portable Node.js and GitHub CLI, caches), so the project's `.venv` survives. A per-window script puts them on PATH; GitHub sign-in is redone after each restart. Never install anything there that must survive a restart unless it goes on D:. Setup and after-restart routine: README, *PCs that reset on restart*.
 
 ---
 
@@ -214,20 +215,23 @@ training-studio/
   prototype/index.html      ← clickable UX reference (single file)
   notebooks/                ← working RT-DETRv2 notebook (reference implementation)
   studio/                   ← the Python package
-    cli.py                  ← `studio` command (check, registry/config/data check, train [--resume], predict, evaluate, export, serve,
-                              colab, import-run)
+    cli.py                  ← `studio` command (check, registry/config/data check, data build, train [--resume], predict, evaluate,
+                              video-test, export, serve, colab, import-run)
     core/                   ← registry models + loader, license rules, run-config schema (no heavy ML imports)
-    data/                   ← dataset readers (COCO JSON, folder per class), framework-agnostic
-    eval/                   ← scoring shared by plug-ins (detection: mAP, precision, recall); analysis.py (mistakes)
+    data/                   ← dataset readers (COCO JSON, folder per class), framework-agnostic; hard_negatives.py,
+                              video_tests.py (Step 8), builder.py (merge datasets)
+    eval/                   ← scoring shared by plug-ins (detection: mAP, precision, recall); analysis.py (mistakes);
+                              video.py (false alarms per hour, alert-settings sweep)
     inference/              ← predict (images, video segments) and the ONNX bundle runner; no training code
     runner/                 ← standalone training runner (`train.py`), device + hardware detection, tracking,
-                              progress.json and stop requests (`progress.py`), resume (`resume.py`)
+                              progress.json and stop requests (`progress.py`), resume (`resume.py`), video_test.py
     plugins/
       frameworks/           ← hf/, ultralytics/, timm/, trl/, xgb/, byo/
       compute/              ← base.py (ComputeAdapter), local.py, kaggle.py, colab.py (notebook), remote.py +
                               remote_session.py (shared by remote backends); later skypilot, k8s
     backend/                ← FastAPI app (app.py), job queue (jobs.py, SQLite), worker.py, runs.py (run views),
-                              estimates.py, media.py (images, uploads, analysis, export downloads)
+                              estimates.py, media.py (images, uploads, analysis, export downloads), feedback.py (alert
+                              checks, hard negatives, test videos), dataset_builder.py (merge API)
   desktop/                  ← Tauri 2 shell (src-tauri/: Rust, tauri.conf.json, icons; splash/: start-up page); starts the backend
   ui/                       ← React + TS app (Vite; later wrapped by Tauri): src/lib (API client, Train logic, live
                               progress), src/components, src/pages; `npm run build` → ui/dist, served by `studio serve`
@@ -252,7 +256,7 @@ The setup must work the same on Windows, macOS and Linux, with or without a GPU 
 **Step 2: Standalone runner + HF detection plug-in.** `studio train config.yaml` runs end-to-end, porting the notebook: COCO loader, augmentations, Trainer, best-checkpoint reload, mAP evaluation on the test split, MLflow logging, saving the model and an `eval.json`.
 The runner picks the device automatically (`cuda` → `mps` → `cpu`). A tiny-dataset smoke test runs on CPU in the test suite.
 *Done when:* it trains on a small real smoking dataset and reports mAP50, on a local GPU if the machine has one, otherwise on Kaggle. The CPU smoke test passes on any machine.
-*Status (2026-12-19): done.* First real training: RT-DETRv2 r18 on the comvis-24phc smoking dataset (CC BY 4.0), quick-test config (300 of 896 training images, 10 epochs, frozen backbone, imgsz 512) on a 2-core laptop CPU in 2 h. Test split (110 images): **mAP50 0.665**, mAP50-95 0.349, Precision 0.726, Recall 0.573 (cigarette P 0.75 / R 0.72, not_smoking 0.65 / 0.54, smoking 0.81 / 0.46). Validation loss fell every epoch (36.7 → 9.2), best at epoch 9. Next: a full run (all images, unfrozen) on the Mac (`mps`) or Kaggle. `studio train --resume` added for runs that stop partway.
+*Status (2026-12-19): done.* First real training: RT-DETRv2 r18 on the comvis-24phc smoking dataset (CC BY 4.0), quick-test config (300 of 896 training images, 10 epochs, frozen backbone, imgsz 512) on a 2-core laptop CPU in 2 h. Test split (110 images): **mAP50 0.665**, mAP50-95 0.349, Precision 0.726, Recall 0.573 (cigarette P 0.75 / R 0.72, not_smoking 0.65 / 0.54, smoking 0.81 / 0.46). Validation loss fell every epoch (36.7 → 9.2), best at epoch 9. Full run done on the Mac on 2026-12-20 (all 896 images, `mps`): test mAP50 0.871, Recall 0.801 (see Step 8). `studio train --resume` added for runs that stop partway.
 
 **Step 3: Video inference + export.** `studio predict` on images/videos (boxes, smoothing, time segments as JSON) and `studio export --format onnx`, with a license check.
 *Done when:* an annotated video, a segments JSON and an ONNX model come out of a trained run.
@@ -273,9 +277,12 @@ The local adapter detects and reports the real hardware of the machine it runs o
 
 **Step 7: Tauri desktop wrap.** Package the UI; the backend runs locally (separate Python process or Docker for v1).
 *Status (2026-12-19): in progress, code written, not yet built.* `desktop/` holds a Tauri 2 shell (`src-tauri/src/main.rs`, start-up page `splash/`, icons from `icon-source.png`). On launch it finds the project (`STUDIO_PROJECT_DIR`, then `desktop.json` in the app's settings folder, then the folders around the exe; remembers it in `desktop.json`), reuses a backend already serving this project on 8765, else runs `uv run --project <root> studio serve --port <8765 or free> --home <root> --exit-with-parent <app pid>` with a random secret in `STUDIO_SHUTDOWN_TOKEN` (log: `.studio/desktop-backend.log`), waits for `/api/health`, then navigates the window to the backend's URL (same origin, so the UI is unchanged). On exit it calls `POST /api/shutdown` (header `X-Studio-Shutdown`; 404 unless a token was given, 403 on a wrong token or a foreign Origin) and waits up to 2 min, so local trainings checkpoint; Kaggle runs keep going. `studio serve --exit-with-parent PID` (`studio/backend/parent.py`) shuts down cleanly if the app dies. Tested: `tests/test_desktop_backend.py` (token rules, parent watch, a real `studio serve` stopped by request and by its parent ending).
-**Not built yet:** the Windows dev PC has Reboot Restore (C: resets on restart) and a stuck Windows Installer blocked the Visual Studio Build Tools, so the plan is to build the Windows app with GitHub Actions and/or build and test on the Mac (`xcode-select --install`, rustup, then `npm install && npm run build` in `desktop/`). Still to check on the first real build: the Rust compiles, downloads (Export .zip, Colab notebook) and links opening a new window work in the webview, closing during a training checkpoints it, and the NSIS/dmg bundles.
+*Update (2026-12-20):* **first real build done on the Mac** (macOS, Apple Silicon); it needed one Rust fix (a borrow error in `backend_exit_code`). The build produced `desktop/src-tauri/Cargo.lock`, which isn't committed yet (an app should commit it, for repeatable builds). How far the checks below got on the Mac wasn't recorded in the handover.
+**Windows: not built yet:** the Windows dev PC has Reboot Restore (C: resets on restart) and a stuck Windows Installer blocked the Visual Studio Build Tools, so the plan is to build the Windows app with GitHub Actions and/or build and test on the Mac (`xcode-select --install`, rustup, then `npm install && npm run build` in `desktop/`). Still to check on the first real build: the Rust compiles, downloads (Export .zip, Colab notebook) and links opening a new window work in the webview, closing during a training checkpoints it, and the NSIS/dmg bundles.
 
 **Step 8: Fewer false alarms (added 2026-12-20, from real video).** The full Mac run (RT-DETRv2 r18, all 896 images, 640 px, early stop after epoch 27, best 17; test mAP50 0.871, Recall 0.801; 1 h 14 min on an M5) still raised many false alarms on film footage (21 alerts in a 13.6 min clip, median box score 0.62). Built: alert checks on Try it, hard negatives + `extra_train`, test videos and the video test with settings sweep (see §7). Next: mark the clip's alerts, retrain with hard negatives, compare both runs on the video test.
+Also added on the Mac the same day: training only chosen classes (`classes`), improving a trained model (`start_from`, Train more from this model, Also train on) and merging datasets (`studio data build`); see §7.
+*Status (2026-12-20): built, retraining not done yet.* Written on the Mac, whose copy wasn't a git clone then: the 9 commits came to the Windows PC as `git format-patch` files in an email and were applied with `git am -3` onto main (no conflicts; author reset to the GitHub identity). Tests on Windows (CPU): Python 227 passed, 3 skipped; UI 35/35; UI build OK. Pushed to GitHub main (`07ed9aa`). Not done yet: retraining with hard negatives and comparing on the video test, and real CCTV footage.
 
 **Later:** bring-your-own-code runner (Docker), SkyPilot cloud adapter + budgets, Ultralytics plug-in (optional, AGPL-flagged), video action recognition, text classification, LLM fine-tuning (TRL/PEFT, LoRA/QLoRA), tabular, Optuna search, bake-off, model-card license auto-detection, multi-user web deployment.
 
@@ -290,6 +297,7 @@ The local adapter detects and reports the real hardware of the machine it runs o
 - Never hard-code lists of models, tasks or backends in UI or API code. Add to the registry instead.
 - Never put credentials in the UI, configs or the repo. Read them from env vars or local config on the machine.
 - When unsure about a model's or dataset's license, mark it `grey` and say so.
+- Every machine works from a git clone of the GitHub repo. If one can't reach GitHub, move its work as `git format-patch` files and apply them with `git am -3` on a branch, run the tests, then merge. Don't re-create changes by hand.
 
 ---
 

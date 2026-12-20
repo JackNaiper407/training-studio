@@ -33,6 +33,9 @@ and use the command line; the rest add the app and the desktop app.
 | WebView2 | the desktop app | already part of Windows 10/11 | not needed (uses Safari's engine) |
 | Kaggle CLI (optional) | training on Kaggle's free GPUs | `uv sync --extra kaggle`, then `uv run kaggle auth login` | same |
 
+On a PC that resets at every restart (Reboot Restore and similar), install the tools on a drive that's kept instead: see
+[PCs that reset on restart](#pcs-that-reset-on-restart).
+
 Order: GitHub sign-in → uv → clone + `uv sync` → `uv run studio check`. Then, for the app,
 Node.js and the `ui` build ([The app](#the-app)); for the desktop app, Rust and the C++
 build tools ([The desktop app](#the-desktop-app)).
@@ -97,6 +100,59 @@ uv run pytest
 `studio check` prints the device it picked (`cuda` → `mps` → `cpu`, first one
 available) and runs a quick test on it. The tests run on CPU, so they pass on any
 machine; GPU tests skip themselves when there's no GPU.
+
+### PCs that reset on restart
+
+Some PCs (for example with **Reboot Restore**) put drive C: back to a saved snapshot at every
+restart. Anything installed normally (uv, its Python, Node.js, the GitHub CLI) then disappears,
+and the project's `.venv` stops working because the Python it uses is gone. The fix is to keep
+every tool on a drive that isn't reset. The owner's Windows PC uses `D:\DevTools`; any kept
+folder works.
+
+**One-time setup** (PowerShell; nothing goes on C:):
+
+```powershell
+# uv
+$env:UV_INSTALL_DIR="D:\DevTools\uv"; $env:UV_NO_MODIFY_PATH="1"
+irm https://astral.sh/uv/install.ps1 | iex
+# Node.js LTS and the GitHub CLI: download the Windows x64 .zip from https://nodejs.org/dist and
+# https://github.com/cli/cli/releases, unpack to D:\DevTools\node and D:\DevTools\gh
+```
+
+Then create `D:\DevTools\devtools-env.ps1`, which puts the tools on PATH and keeps uv's Python,
+caches and the GitHub CLI's settings on D: for the current window:
+
+```powershell
+$env:PATH = "D:\DevTools\uv;D:\DevTools\node;D:\DevTools\gh\bin;" + $env:PATH
+$env:UV_PYTHON_INSTALL_DIR = "D:\DevTools\uv-python"   # uv's Python on D:, so .venv keeps working
+$env:UV_CACHE_DIR = "D:\DevTools\uv-cache"
+$env:UV_PYTHON_PREFERENCE = "only-managed"
+$env:npm_config_cache = "D:\DevTools\npm-cache"
+$env:GH_CONFIG_DIR = "D:\DevTools\gh-config"
+```
+
+(The owner's PC also has `devtools-env.cmd` with the same settings for `cmd.exe`.) Load the script,
+then `uv sync` in the project as usual; the `.venv` it makes keeps working after restarts.
+
+**After each restart**, in each new PowerShell window:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force; . D:\DevTools\devtools-env.ps1
+gh auth login --web -h github.com -p https     # once per restart: the sign-in is stored on C:
+```
+
+`Set-ExecutionPolicy -Scope Process` allows scripts in this window only; Windows blocks `.ps1`
+files by default and the change isn't kept. The GitHub sign-in is kept in Windows' credential store
+(on C:), not in a file on D:, so it's redone after a restart (one click in the browser).
+`gh auth setup-git` would write to the global git config, which is on C: too, so push with a
+one-off setting instead:
+
+```powershell
+git -c credential.helper= -c "credential.helper=!gh auth git-credential" push
+```
+
+**Not possible on such a PC:** installing the Visual Studio Build Tools (6 GB, and gone at the
+next restart), so the Windows desktop app is built elsewhere (see [The desktop app](#the-desktop-app)).
 
 ## Train a model
 
@@ -409,8 +465,9 @@ second terminal run `npm run dev` in `ui/`, then open http://localhost:5173.
 
 ## The desktop app
 
-> **Work in progress (Step 7):** the code is written but hasn't been built on a real machine yet,
-> so treat these steps as untested until then.
+> **Work in progress (Step 7):** first built on macOS (Apple Silicon) on 20 Dec 2026. The Windows
+> build hasn't been done yet (the Windows dev PC can't keep the C++ build tools; see
+> [PCs that reset on restart](#pcs-that-reset-on-restart)), so treat the Windows steps as untested.
 
 The same screens in their own window, with no browser or terminal: the app starts the
 backend for this project folder, shows the screens, and when you close the window it
@@ -507,3 +564,13 @@ jobs yet.
 
 Commit and push on one machine, then `git pull` and `uv sync` on the other.
 Datasets, model weights and run outputs are never committed (see `.gitignore`).
+
+Every machine should work from a `git clone` of the repo. If one can't push (no GitHub sign-in
+there), send its commits as patches and apply them on a machine that can:
+
+```sh
+git format-patch origin/main -o patches/        # on the machine with the changes
+git checkout -b changes-from-other-machine       # on the receiving machine
+git am -3 patches/*.patch
+uv run pytest                                   # then merge into main and push
+```
