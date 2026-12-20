@@ -13,7 +13,7 @@ import { splitPercent } from "./Data";
 import Evaluate from "./Evaluate";
 import RegistryPage from "./RegistryPage";
 import Runs from "./Runs";
-import TryIt, { Timeline } from "./TryIt";
+import TryIt, { alertClasses, clock, Timeline } from "./TryIt";
 
 const registry = {
   tasks: [{ id: "detection", name: "Object detection", formats: ["COCO JSON"], metrics: ["mAP50", "Recall"], kind: "vision" }],
@@ -154,6 +154,33 @@ describe("charts", () => {
     expect(seg.style.left).toMatch(/^26\.6/);
     fireEvent.click(seg);
     expect(seek).toHaveBeenCalledWith(8);
+    expect(seek).toHaveBeenCalledTimes(1); // the strip behind it doesn't seek as well
+  });
+
+  it("shows a playhead and seeks anywhere on the strip", () => {
+    const seek = vi.fn();
+    render(<Timeline duration={100} onSeek={seek} current={25} segments={[]} />);
+    expect(screen.getByTestId("playhead").style.left).toBe("25%");
+    expect(screen.getByText("0:25 / 1:40")).toBeTruthy();
+    const strip = screen.getByTestId("timeline-strip");
+    strip.getBoundingClientRect = () => ({ left: 0, width: 200, top: 0, height: 36, right: 200, bottom: 36, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.click(strip, { clientX: 150 });
+    expect(seek).toHaveBeenCalledWith(75);
+  });
+
+  it("formats clock times", () => {
+    expect([clock(0), clock(75.4), clock(818.9), clock(3725)]).toEqual(["0:00", "1:15", "13:38", "1:02:05"]);
+  });
+
+  it("names an alert's classes: recorded ones, or overlapping per-class ranges for older results", () => {
+    const seg = { start: 10, end: 20, start_time: "", end_time: "", duration: 10, peak_score: 0.9 };
+    expect(alertClasses({ ...seg, classes: [{ label: "smoking", hits: 7, peak_score: 0.9 }] })).toEqual([{ label: "smoking", hits: 7 }]);
+    const perClass = {
+      smoking: [{ ...seg, start: 12, end: 15 }],
+      cigarette: [{ ...seg, start: 30, end: 35 }],
+      not_smoking: [{ ...seg, start: 11, end: 19 }],
+    };
+    expect(alertClasses(seg, perClass, ["cigarette", "smoking"])).toEqual([{ label: "smoking", hits: undefined }]);
   });
 });
 

@@ -318,6 +318,8 @@ export interface Segment {
   end_time: string;
   duration: number;
   peak_score: number;
+  /** Alerts only (newer results): the classes seen during the alert, most hits first. */
+  classes?: { label: string; hits: number; peak_score: number }[];
 }
 
 export interface ClassifiedImage {

@@ -151,7 +151,10 @@ def predict_video(detector: Detector, path: Path, out_dir: Path, threshold: floa
                     scores = [d.score for d in dets if d.label == c]
                     tracker.update(t, bool(scores), max(scores, default=0.0))
                 hits = [d for d in dets if d.label in alert_set]
-                alerts.update(t, bool(hits), max((d.score for d in hits), default=0.0))
+                hit_labels: dict[str, float] = {}
+                for d in hits:
+                    hit_labels[d.label] = max(hit_labels.get(d.label, 0.0), d.score)
+                alerts.update(t, bool(hits), max((d.score for d in hits), default=0.0), hit_labels)
                 if hits:
                     banner_classes = sorted({d.label for d in hits})
                 frames_log.write(json.dumps({"frame": idx, "time": round(t, 3),

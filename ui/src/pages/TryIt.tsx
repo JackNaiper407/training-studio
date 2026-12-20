@@ -3,7 +3,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Square, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { RunPicker, useSelectedRun } from "@/components/RunPicker";
 import { HBars } from "@/components/viz";
 import { Badge, Button, Card, cn, inputClass, Label, Notice, PageHead, Spinner, StatusBadge } from "@/components/ui";
@@ -15,27 +15,87 @@ function size(bytes: number) {
   return bytes > 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`;
 }
 
-/** Alert segments on a strip as long as the video; click one to jump there. */
-export function Timeline({ duration, segments, onSeek }: { duration: number; segments: Segment[]; onSeek?: (t: number) => void }) {
+/** 75.4 -> "1:15", 3725 -> "1:02:05". */
+export function clock(seconds: number) {
+  const t = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+/** The classes seen during an alert. Newer results record them (with hits); for older ones, the classes whose
+ *  own time ranges overlap the alert. */
+export function alertClasses(a: Segment, perClass?: Record<string, Segment[]>, alertClassNames?: string[]) {
+  if (a.classes?.length) return a.classes.map((c) => ({ label: c.label, hits: c.hits as number | undefined }));
+  return Object.entries(perClass ?? {})
+    .filter(([c, segs]) => (!alertClassNames || alertClassNames.includes(c)) && segs.some((x) => x.start < a.end && x.end > a.start))
+    .map(([label]) => ({ label, hits: undefined as number | undefined }));
+}
+
+/** Alert segments on a strip as long as the video. Click an alert to jump to its start, or anywhere on the strip
+ *  to jump there; with `current`, a playhead shows where the video is. */
+export function Timeline({
+  duration,
+  segments,
+  onSeek,
+  current,
+}: {
+  duration: number;
+  segments: Segment[];
+  onSeek?: (t: number) => void;
+  current?: number;
+}) {
+  const seekTo = (e: MouseEvent<HTMLDivElement>) => {
+    if (!onSeek) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    if (box.width > 0) onSeek(Math.min(duration, Math.max(0, ((e.clientX - box.left) / box.width) * duration)));
+  };
+  const playhead = current !== undefined && duration > 0 ? Math.min(100, Math.max(0, (100 * current) / duration)) : null;
   return (
     <div>
-      <div className="relative h-9 rounded-md bg-unk-bg" role="list" aria-label="Moments with an alert">
+      <div
+        className={cn("relative h-9 rounded-md bg-unk-bg", onSeek && "cursor-pointer")}
+        role="list"
+        aria-label="Moments with an alert"
+        onClick={seekTo}
+        data-testid="timeline-strip"
+      >
+        {playhead !== null && (
+          <div className="pointer-events-none absolute inset-y-0 left-0 rounded-l-md bg-ink/10" style={{ width: `${playhead}%` }} aria-hidden />
+        )}
         {segments.map((s) => (
           <button
             key={`${s.start}-${s.end}`}
             type="button"
             role="listitem"
-            onClick={() => onSeek?.(s.start)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSeek?.(s.start);
+            }}
             className="absolute top-0 h-full min-w-1.5 rounded-md bg-bad hover:brightness-110"
             style={{ left: `${(100 * s.start) / duration}%`, width: `${(100 * Math.max(s.end - s.start, 0.01)) / duration}%` }}
-            title={`${s.start_time} → ${s.end_time} (peak score ${s.peak_score.toFixed(2)})`}
+            title={`${s.start_time} → ${s.end_time}${s.classes?.length ? ` · ${s.classes.map((c) => c.label).join(", ")}` : ""} (peak score ${s.peak_score.toFixed(2)})`}
             aria-label={`Alert from ${s.start_time} to ${s.end_time}`}
           />
         ))}
+        {playhead !== null && (
+          <div
+            className="pointer-events-none absolute -inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-ink"
+            style={{ left: `${playhead}%` }}
+            role="presentation"
+            data-testid="playhead"
+          />
+        )}
       </div>
       <div className="mt-1 flex justify-between text-[12px] text-mute tabular-nums">
         <span>0:00</span>
-        <span>{Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, "0")}</span>
+        {current !== undefined && (
+          <span className="font-semibold text-ink" aria-live="off">
+            {clock(current)} / {clock(duration)}
+          </span>
+        )}
+        <span>{clock(duration)}</span>
       </div>
     </div>
   );
@@ -44,11 +104,13 @@ export function Timeline({ duration, segments, onSeek }: { duration: number; seg
 function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
   const video = useRef<HTMLVideoElement>(null);
   const [playable, setPlayable] = useState(true);
+  const [current, setCurrent] = useState(0);
   const s = r.summary;
   const alerts = s.alerts ?? [];
   const seek = (t: number) => {
     if (video.current) {
       video.current.currentTime = t;
+      setCurrent(t);
       void video.current.play().catch(() => {});
     }
   };
@@ -62,24 +124,36 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
         </span>
       </div>
       {playable ? (
-        <video ref={video} src={urls.jobFile(job.id, job.input!.file)} controls className="max-h-[480px] w-full rounded-lg bg-black" onError={() => setPlayable(false)} />
+        <video
+          ref={video}
+          src={urls.jobFile(job.id, job.input!.file)}
+          controls
+          className="max-h-[480px] w-full rounded-lg bg-black"
+          onError={() => setPlayable(false)}
+          onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
+          onSeeked={(e) => setCurrent(e.currentTarget.currentTime)}
+        />
       ) : (
         <Notice>This browser can't play the uploaded video format. The time ranges below still apply; download the annotated copy to watch it in VLC.</Notice>
       )}
-      {s.video && <Timeline duration={s.video.duration} segments={alerts} onSeek={playable ? seek : undefined} />}
+      {s.video && <Timeline duration={s.video.duration} segments={alerts} onSeek={playable ? seek : undefined} current={playable ? current : undefined} />}
       {alerts.length > 0 && (
-        <table className="w-full max-w-xl text-left text-[15px]">
+        <table className="w-full max-w-3xl text-left text-[15px]">
           <thead className="text-sm text-mute">
             <tr>
               <th className="py-1.5 pr-4 font-semibold">From</th>
               <th className="py-1.5 pr-4 font-semibold">To</th>
               <th className="py-1.5 pr-4 font-semibold">Length</th>
+              <th className="py-1.5 pr-4 font-semibold">Detected</th>
               <th className="py-1.5 font-semibold">Peak score</th>
             </tr>
           </thead>
           <tbody>
-            {alerts.map((a) => (
-              <tr key={a.start} className="border-t border-line">
+            {alerts.map((a) => {
+              const active = playable && current >= a.start && current < a.end;
+              const classes = alertClasses(a, s.per_class, s.alert_classes ?? undefined);
+              return (
+              <tr key={a.start} className={cn("border-t border-line", active && "bg-bad/10")} aria-current={active ? "true" : undefined}>
                 <td className="py-1.5 pr-4">
                   {playable ? (
                     <button type="button" className="font-semibold underline" onClick={() => seek(a.start)}>
@@ -91,9 +165,24 @@ function VideoResult({ job, r }: { job: Job; r: DetectResult }) {
                 </td>
                 <td className="py-1.5 pr-4">{a.end_time}</td>
                 <td className="py-1.5 pr-4">{a.duration.toFixed(1)} s</td>
+                <td className="py-1.5 pr-4">
+                  {classes.length ? (
+                    <span className="flex flex-wrap gap-1">
+                      {classes.map((c) => (
+                        <Badge key={c.label} tone="bad">
+                          {c.label}
+                          {c.hits !== undefined && <span className="ml-1 font-normal tabular-nums opacity-80">×{c.hits}</span>}
+                        </Badge>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="text-mute">—</span>
+                  )}
+                </td>
                 <td className="py-1.5 tabular-nums">{a.peak_score.toFixed(2)}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       )}

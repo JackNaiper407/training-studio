@@ -48,6 +48,23 @@ def test_an_event_running_at_the_end_is_closed_at_the_end():
     assert active[-1] and [(s.start, s.end) for s in segs] == [(6.0, 14.0)]
 
 
+def test_events_record_which_classes_they_saw():
+    tr = EventTracker(window=10, min_hits=5, interval=1.0)
+    frames = [{"smoking": 0.9}, {"smoking": 0.8, "cigarette": 0.7}, {"cigarette": 0.95}, {"smoking": 0.6},
+              {"smoking": 0.7}, {"smoking": 0.5}]
+    for i, labels in enumerate(frames):
+        tr.update(float(i), True, max(labels.values()), labels)
+    (seg,) = tr.finish(10.0)
+    assert seg.hits == 6
+    assert seg.to_json()["classes"] == [{"label": "smoking", "hits": 5, "peak_score": 0.9},
+                                        {"label": "cigarette", "hits": 2, "peak_score": 0.95}]
+
+
+def test_events_fed_without_labels_have_no_classes_key():
+    segs, _ = feed("xxxxxx....")
+    assert "classes" not in segs[0].to_json()
+
+
 def test_settings_are_checked():
     with pytest.raises(ValueError, match="min_hits"):
         EventTracker(window=3, min_hits=5)
